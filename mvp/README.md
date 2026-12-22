@@ -69,6 +69,8 @@ The original teaching prototype is preserved on `archive/teaching-prototype-2025
 
 ## Additional implemented workflows
 
+- [Independent assignment verification](../docs/verification.md): draft revisions, independent coordinator review, amendments, exact-revision release, deadline notices and class-scoped released briefs (issue #31).
+
 - Bulk teacher feedback, recoverable IndexedDB drafts, idempotent independent learner saves, meaningful teacher review decisions and version-checked status changes (PR #25).
 - [Organisation and staff allocations](../docs/organisation.md) (PR #28), including scoped oversight and one coordinator per course/year.
 - [Notification inbox and reminder worker](../docs/notifications.md) (PR #29); no live Teams delivery.
@@ -88,7 +90,7 @@ Latest integrated CI on 26 November 2026: 85 Python tests, 92% coverage, 8 Cypre
 
 ## Deliberately out of scope for this MVP
 
-Live College authentication, a verified IT-managed roster, Graph/Teams synchronisation, production scheduler deployment, genuine pastoral records, pre-release IV, secure evidence storage and malware scanning, reviewed production migrations, exports and retention policy remain outstanding. Local roster import and notifications are not live institutional integrations.
+Live College authentication, a verified IT-managed roster, Graph/Teams synchronisation, production scheduler deployment, genuine pastoral records, production pre-release IV policy and template approval, secure evidence storage and malware scanning, reviewed production migrations, exports and retention policy remain outstanding. Local roster import and notifications are not live institutional integrations.
 
 ## Learner QA
 

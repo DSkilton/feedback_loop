@@ -58,7 +58,7 @@ class BulkFeedbackView {
     this.justSaved.clear();
     this.resultMessage = "Only entered rows will be published. Unconfirmed submissions remain in this browser.";
     this.context = this.scope() + "|" + this.cohortId + "|" + this.assignmentId;
-    this.global = { teams_reference: "", teams_recorded_confirmed: false, feedback_required: false, criterion_id: "" };
+    this.global = { teams_reference: "", teams_recorded_confirmed: false, teams_publish_requested: false, feedback_required: false, criterion_id: "" };
     try {
       const drafts = await window.feedbackDraftStore.list(this.prefix());
       for (const draft of drafts) {
@@ -145,6 +145,7 @@ class BulkFeedbackView {
         '<option value="' + c.id + '"' + (String(c.id) === String(this.global.criterion_id) ? " selected" : "") + '>' + html(c.code + " · " + c.description) + '</option>').join("") + '</select></label>' +
       '<label class="bulk-reference">Teams assignment reference<input data-global="teams_reference" minlength="3" maxlength="200" value="' + html(this.global.teams_reference) + '" placeholder="Teams assignment URL or reference"></label>' +
       '<label class="tick-row bulk-confirm"><input type="checkbox" data-global="teams_recorded_confirmed"' + (this.global.teams_recorded_confirmed ? " checked" : "") + '><span>I confirm this feedback has been recorded in Teams for the learners being submitted</span></label>' +
+      (state.bootstrap.teams_enabled ? '<label class="tick-row bulk-confirm"><input type="checkbox" data-global="teams_publish_requested"' + (this.global.teams_publish_requested ? ' checked' : '') + '> Queue verified Teams publication instead of manual confirmation</label>' : '') +
       '<label class="tick-row bulk-confirm"><input type="checkbox" data-global="feedback_required"' + (this.global.feedback_required ? " checked" : "") + '><span>Feedback requires learner action (next step required for each populated row)</span></label>' +
       (state.bootstrap.teams_enabled ? '<button type="button" class="button-ghost" id="loadTeamsWork">Load Teams submitted work</button>' : '') +
       '</section><p id="draftStatus" role="status" class="bulk-save-status">' + html(this.storageError ? "Local save unavailable: " + this.storageError : "Drafts saved only in this browser") + '</p>' +
@@ -167,7 +168,7 @@ class BulkFeedbackView {
       ["very_good", "Very good"], ["excellent", "Excellent"],
     ];
     return '<tr data-learner="' + html(learner.id) + '"><th scope="row">' + html(learner.name) +
-      '<small class="bulk-row-state">' + (saved ? "Published" : row.uncertain ? "Checking previous submission" : html(row.error || "")) + '</small></th>' +
+      '<small class="bulk-row-state">' + (saved ? (this.global.teams_publish_requested ? "Saved locally · queued" : "Published") : row.uncertain ? "Checking previous submission" : html(row.error || "")) + '</small></th>' +
       '<td><label class="sr-only" for="feedback-' + html(learner.id) + '">Feedback for ' + html(learner.name) + '</label>' +
       '<textarea id="feedback-' + html(learner.id) + '" data-field="feedback_text" rows="3" maxlength="4000" placeholder="Specific, teacher-written feedback"' + locked + '>' + html(row.feedback_text) + '</textarea></td>' +
       '<td><label class="sr-only" for="judgement-' + html(learner.id) + '">Judgement for ' + html(learner.name) + '</label><select id="judgement-' + html(learner.id) +
@@ -248,6 +249,7 @@ class BulkFeedbackView {
       judgement: row.judgement || null, work_url: row.work_url.trim(),
       teams_reference: this.global.teams_reference.trim(),
       teams_recorded_confirmed: this.global.teams_recorded_confirmed,
+      teams_publish_requested: !!this.global.teams_publish_requested,
       feedback_required: this.global.feedback_required,
     };
   }
@@ -267,8 +269,8 @@ class BulkFeedbackView {
     if (this.storageError) return this.setStatus("Offline draft storage is unavailable; cannot safely submit: " + this.storageError);
     const rows = this.selectedRows();
     if (!rows.length) return this.setStatus("Enter feedback for at least one learner.");
-    if (!this.global.teams_recorded_confirmed || this.global.teams_reference.trim().length < 3) {
-      return this.setStatus("Enter a Teams reference and confirm the feedback was recorded there.");
+    if ((!this.global.teams_recorded_confirmed && !this.global.teams_publish_requested) || (this.global.teams_recorded_confirmed && this.global.teams_publish_requested) || this.global.teams_reference.trim().length < 3) {
+      return this.setStatus("Enter a Teams reference and choose manual confirmation or verified Teams publication.");
     }
     const items = rows.map((row) => row.submission || this.buildItem(row));
     if (items.some((item) => !item.feedback_text || (item.feedback_required && !item.next_step))) {
@@ -310,7 +312,7 @@ class BulkFeedbackView {
         }
       }
       await this.flush();
-      this.resultMessage = response.saved + " published · " + response.failed + " still need attention. " + (response.failed ? "Correct failed rows and submit again." : "All acknowledged local drafts have been cleared.");
+      this.resultMessage = response.saved + (this.global.teams_publish_requested ? " saved locally; Teams requests queued · " : " published · ") + response.failed + " still need attention. " + (response.failed ? "Correct failed rows and submit again." : "All acknowledged local drafts have been cleared.");
     } catch (error) {
       if (error.status >= 400 && error.status < 500) {
         for (const row of rows) {

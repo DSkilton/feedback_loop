@@ -400,7 +400,8 @@ async function openThread(fid) {
     (t.feedback_required ? '<div class="detail-next"><span class="step-label">YOUR NEXT STEP</span><p>' + escapeHtml(t.next_step) + '</p></div>' : '<div class="detail-next info"><strong>No action required.</strong> This feedback is shared for information.</div>') +
     (t.work_url ? '<div class="teams-reference"><strong>Learner work</strong>' + teamsReference(t.work_url) + '</div>' : '') +
     '<div class="teams-reference"><strong>Initial feedback in Teams</strong>' + teamsReference(t.teams_reference) +
-    '<small>' + (t.teams_handoff?.confirmed_at ? 'Teacher confirmed recording in Teams · ' + niceDate(t.teams_handoff.confirmed_at) : 'Legacy reference; no confirmed handoff') + '. This is not automatic sync.</small></div></div>' +
+    '<small>' + (t.teams_publication ? 'Teams status: ' + escapeHtml(t.teams_publication.status) + ' · ' + escapeHtml(t.teams_publication.detail) : t.teams_handoff?.confirmed_at ? 'Teacher confirmed recording in Teams · ' + niceDate(t.teams_handoff.confirmed_at) : 'Legacy reference; no confirmed handoff') + '</small></div></div>' +
+    (t.teams_publication && ["synced","action_needed"].includes(t.teams_publication.status) ? '<form class="feedback-form" id="republishForm"><label>Revised teacher feedback<textarea name="feedback_text" required maxlength="4000">' + escapeHtml(t.feedback_text) + '</textarea></label><button class="button-ghost">Save revision and request republication</button></form>' : '') +
     '<section class="evidence-section"><h3>Evidence of improvement</h3>' +
     (t.evidence.length
       ? '<ul class="evidence-list">' + t.evidence.map((e) => '<li><div><strong>' + escapeHtml(e.filename) +
@@ -421,6 +422,13 @@ async function openThread(fid) {
     ).join("") : '<p class="quiet">No updates recorded yet.</p>') +
     '</div><form id="commentForm" class="comment-form"><label for="commentText">Add to the conversation</label><textarea name="commentText" id="commentText" rows="3" maxlength="2000" required placeholder="Explain progress, ask for support, or offer guidance."></textarea><button class="button-primary" type="submit">Post comment</button></form>';
   if (!$("threadDialog").open) $("threadDialog").showModal();
+  $("republishForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await api("/api/teams/publications/" + fid + "/republish",{method:"POST",body:JSON.stringify({expected_version:t.version,feedback_text:event.currentTarget.elements.feedback_text.value})});
+      if (identity === state.bootstrap?.user.id) await openThread(fid);
+    } catch(error) { if (identity === state.bootstrap?.user.id) notify(error.message); }
+  });
   if ($("evidenceForm")) $("evidenceForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {

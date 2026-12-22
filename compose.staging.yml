@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: feedback
+      POSTGRES_USER: feedback
+      POSTGRES_PASSWORD: ${FEEDBACK_LOOP_DB_PASSWORD:?set a unique staging secret}
+    volumes:
+      - feedback-staging-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U feedback -d feedback"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    profiles: ["migration"]
+    environment:
+      FEEDBACK_LOOP_DB_URL: ${FEEDBACK_LOOP_DB_URL:?set a PostgreSQL staging URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+  web:
+    build: .
+    environment:
+      FEEDBACK_LOOP_DB_URL: ${FEEDBACK_LOOP_DB_URL:?set a PostgreSQL staging URL}
+      FEEDBACK_LOOP_DEPLOYMENT_MODE: staging
+      FEEDBACK_LOOP_DEMO_MODE: "0"
+      FEEDBACK_LOOP_AUTH_MODE: disabled
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+volumes:
+  feedback-staging-data:

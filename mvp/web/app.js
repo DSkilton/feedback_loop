@@ -75,6 +75,7 @@ function updateNavigation() {
   $("notificationsNav").hidden = !state.bootstrap;
   $("oversightNav").hidden = !state.bootstrap?.can_view_oversight;
   $("organisationNav").hidden = !state.bootstrap?.can_manage_organisation;
+  $("verificationNav").hidden = !state.bootstrap || admin;
   $("rosterNav").hidden = !state.bootstrap?.can_manage_organisation;
   $("boardNav").hidden = admin;
   $("bulkNav").hidden = admin || state.bootstrap?.user.role !== "tutor";
@@ -301,6 +302,7 @@ async function render() {
   else if (state.page === "organisation") await window.organisation.renderConfiguration();
   else if (state.page === "notifications") await window.notifications.render();
   else if (state.page === "rosters") window.rosterImport.render();
+  else if (state.page === "verification") await window.verification.render();
   else {
     renderBoard();
     if (state.bootstrap.user.role === "tutor") await renderTutorFocus();

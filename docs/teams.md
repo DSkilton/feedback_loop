@@ -1,0 +1,7 @@
+# Microsoft Teams integration boundary
+
+The education read adapter uses Graph v1.0 and an injected token provider. No real Graph client or credential is configured by the ordinary application entry point. Tests inject an HTTP mock and an explicit TeamsConfiguration mapping local (cohort, assignment) identifiers to approved Graph class and assignment IDs and local learners to verified Entra object IDs. Do not derive mappings from names or accept arbitrary Graph IDs from the browser. College IT must approve these mappings and delegated/application permissions, token acquisition and tenant/scoping policy before enabling a live configuration.
+
+The class feedback grid can load submitted work only when the adapter is configured. The backend checks assigned tutor and assignment/cohort membership, matches individual submission recipients by object ID, paginates, excludes unrelated learners and only displays authenticated HTTPS Teams/SharePoint links. It never copies submitted files. Manual links remain available. A successful fetch persists the current verified submission binding for later publication; absent submissions clear previous bindings. Errors are safe and retryable; Graph bearer tokens never reach the browser. Group submissions and ambiguous mapping are not supported.
+
+Microsoft documentation: https://learn.microsoft.com/graph/api/educationsubmission-list-submittedresources?view=graph-rest-1.0 and https://learn.microsoft.com/graph/api/resources/educationsubmissionindividualrecipient?view=graph-rest-1.0.

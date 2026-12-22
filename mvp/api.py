@@ -32,6 +32,7 @@ from .verification import register_verification_routes
 from .documents import register_document_routes
 from .moderation import register_moderation_routes
 from .teams import register_teams_routes
+from .teams_sync import FeedbackPublication, queue_publication, register_sync_routes
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -326,6 +327,7 @@ class NewFeedback(BaseModel):
     focus_tag: str = Field(default="", max_length=50)
     teams_reference: str = Field(min_length=3, max_length=200)
     teams_recorded_confirmed: bool = False
+    teams_publish_requested: bool = False
     teams_class_id: str = Field(default="", max_length=100)
     teams_assignment_id: str = Field(default="", max_length=100)
     teams_submission_id: str = Field(default="", max_length=100)
@@ -558,6 +560,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     register_document_routes(app, database, actor, User, Course, Cohort, Enrollment, Assignment, Feedback)
     register_moderation_routes(app, database, actor, User, Cohort, Course, Enrollment, Assignment, Feedback)
     register_teams_routes(app, database, actor, CohortAssignment, Enrollment, teams_graph, teams_config)
+    register_sync_routes(app, database, actor, Feedback, Enrollment, teams_config)
 
     def accessible(db: Session, person: User, feedback_id: int) -> Feedback:
         thread = db.get(Feedback, feedback_id)
@@ -854,10 +857,12 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     def detail(fid: int, person: User = Depends(actor), db: Session = Depends(database)):
         thread = accessible(db, person, fid)
         handoff = db.scalar(select(TeamsHandoff).where(TeamsHandoff.feedback_id == fid))
+        publication = db.scalar(select(FeedbackPublication).where(FeedbackPublication.feedback_id == fid).order_by(FeedbackPublication.revision.desc()).limit(1)) if person.role == "tutor" else None
         evidence = db.scalars(select(Evidence).where(Evidence.feedback_id == fid).order_by(Evidence.created_at)).all()
         reviews = db.scalars(select(FeedbackReview).where(FeedbackReview.feedback_id == fid).order_by(FeedbackReview.id)).all()
         return {
             **summarise(db, thread), "timeline": timeline(db, fid),
+            "teams_publication": {"status": publication.status, "revision": publication.revision, "detail": publication.detail} if publication else None,
             "reviews": [{"judgement": r.judgement, "note": r.decision_note, "at": stamp(r.created_at)} for r in reviews],
             "teams_handoff": {
                 "confirmed_at": stamp(handoff.confirmed_at),
@@ -875,7 +880,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         if tutor.role != "tutor":
             raise HTTPException(403, "Only tutors can author feedback.")
         digest = hashlib.sha256(json.dumps(
-            payload.model_dump(mode="json", exclude={"client_key"}), sort_keys=True,
+            payload.model_dump(mode="json", exclude={"client_key"} if payload.teams_publish_requested else {"client_key", "teams_publish_requested"}), sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")).hexdigest()
         client_key = str(payload.client_key) if payload.client_key else None
@@ -917,7 +922,12 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
                 raise HTTPException(403, "Target is not accessible for this learner and cohort.")
         if not payload.feedback_text.strip() or (payload.feedback_required and not payload.next_step.strip()):
             raise HTTPException(422, "Feedback text and, when required, an actionable next step are needed.")
-        if not payload.teams_recorded_confirmed:
+        if payload.teams_publish_requested:
+            if teams_graph is None or teams_config is None:
+                raise HTTPException(503, "Teams publication is not configured.")
+            if payload.teams_recorded_confirmed:
+                raise HTTPException(422, "Choose manual confirmation or Teams publication, not both.")
+        elif not payload.teams_recorded_confirmed:
             raise HTTPException(422, "Confirm that initial feedback was recorded in Teams.")
         teams_ids = (payload.teams_class_id.strip(), payload.teams_assignment_id.strip(), payload.teams_submission_id.strip())
         if any(teams_ids) and not all(teams_ids):
@@ -943,7 +953,10 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         )
         db.add(thread)
         db.flush()
-        db.add(TeamsHandoff(
+        if payload.teams_publish_requested:
+            queue_publication(db, thread, teams_config, TeamsHandoff)
+        else:
+            db.add(TeamsHandoff(
             feedback_id=thread.id, learner_id=learner.id,
             teams_reference=payload.teams_reference.strip(),
             teams_class_id=teams_ids[0] or None,

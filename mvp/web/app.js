@@ -411,7 +411,7 @@ async function openThread(fid) {
       : '') + '</section>' +
     (state.bootstrap.user.role === "learner" && t.status === "IN_PROGRESS" ?
       '<label class="progress-prompt" for="progressEvidence">What have you changed?<textarea id="progressEvidence" rows="3" maxlength="2000" placeholder="Describe the changes you made and how they address the feedback."></textarea><small>This explanation is saved to your conversation when you submit for review.</small></label>' : '') +
-    reviewEditor(t) + '<div id="detailConflict" role="alert"></div>' +
+    (state.bootstrap.user.role === "tutor" ? '<button type="button" class="button-ghost" data-document="/api/documents/feedback/' + t.id + '">Download feedback sheet</button>' : "") + reviewEditor(t) + '<div id="detailConflict" role="alert"></div>' +
     '<div class="detail-actions">' + actionButtons(t) + '</div>' +
     '<div class="timeline"><h3>Conversation and progress history</h3>' +
     (t.timeline.length ? t.timeline.map((entry) =>
@@ -502,6 +502,24 @@ document.addEventListener("click", async (event) => {
   if (open) { try { await openThread(open.dataset.open); } catch (e) { notify(e.message); } return; }
   const check = event.target.closest("[data-reconcile]");
   if (check) { await checkReportIntegrity(check); return; }
+  const documentButton = event.target.closest("[data-document]");
+  if (documentButton) {
+    const identity = state.bootstrap?.user.id;
+    try {
+      const response = await fetch(documentButton.dataset.document, {method:"POST", credentials:"same-origin",
+        headers:state.mode === "demo" ? {"X-Demo-User":state.identity} : {"X-CSRF-Token":state.bootstrap?.csrf_token || ""}});
+      if (!response.ok) throw new Error((await response.json()).detail || "Document unavailable.");
+      const blob = await response.blob();
+      if (state.bootstrap?.user.id !== identity) return;
+      const url = URL.createObjectURL(blob);
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] || "feedback.docx";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) { if (state.bootstrap?.user.id === identity) notify(error.message); }
+    return;
+  }
   const evidence = event.target.closest("[data-evidence]");
   if (evidence) {
     const [fid, eid] = evidence.dataset.evidence.split(":");
@@ -512,7 +530,7 @@ document.addEventListener("click", async (event) => {
       });
       if (!res.ok) throw new Error("Evidence download was not permitted.");
       const blob = await res.blob();
-      const link = document.createElement("a");
+      const link = window.document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = evidence.dataset.filename;
       link.click();

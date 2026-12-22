@@ -1,7 +1,7 @@
 /* Permission-based desktop notifications and the durable per-account inbox. */
 (() => {
   let account = null, generation = 0, timer = null, lastSeen = null, busy = false;
-  let current = null;
+  let current = null, activity = null;
   const supported = () => "Notification" in window && window.isSecureContext;
   function stop() {
     clearInterval(timer);
@@ -9,6 +9,7 @@
     account = null;
     lastSeen = null;
     current = null;
+    activity = null;
     busy = false;
     generation += 1;
     if ($("notificationCount")) $("notificationCount").textContent = "";
@@ -64,7 +65,9 @@
   async function render() {
     const id = state.bootstrap?.user.id;
     const data = await api("/api/notifications");
+    const preference = await api("/api/teams/activity-preference");
     if (state.page !== "notifications" || state.bootstrap?.user.id !== id) return;
+    activity = preference;
     accept(data, false);
     renderContents(data);
   }
@@ -72,9 +75,9 @@
     if (state.page !== "notifications") return;
     const esc = escapeHtml;
     $("app").innerHTML = '<section class="page-heading"><div><div class="eyebrow">COMMUNICATION</div><h1>Notifications</h1><p>Feedback, review requests and reminders.</p></div><span class="pale-pill">' +
-      data.unread_count + ' unread</span></section><section class="report-panel"><h2>Preferences</h2><p class="quiet">Desktop alerts are optional and work while this app is open. Teams desktop delivery is not connected yet.</p>' +
+      data.unread_count + ' unread</span></section><section class="report-panel"><h2>Preferences</h2><p class="quiet">Desktop alerts are optional and work while this app is open. Teams activity delivery requires approved configuration and separate opt-in.</p>' +
       '<form id="notificationPreferences" class="feedback-form"><label class="tick-row"><input name="desktop_enabled" type="checkbox"' + (data.preferences.desktop_enabled ? ' checked' : '') + (supported() ? '' : ' disabled') + '> Desktop pop-ups on this device when permitted</label>' +
-      '<label class="tick-row"><input name="review_reminders" type="checkbox"' + (data.preferences.review_reminders ? ' checked' : '') + '> Review reminders</label><button class="button-primary" type="submit">Save preferences</button></form></section>' +
+      '<label class="tick-row"><input name="review_reminders" type="checkbox"' + (data.preferences.review_reminders ? ' checked' : '') + '> Review reminders</label>' + (activity?.available ? '<label class="tick-row"><input name="teams_activity" type="checkbox"' + (activity.enabled ? ' checked' : '') + '> Teams activity notifications</label>' : '') + '<button class="button-primary" type="submit">Save preferences</button></form></section>' +
       '<section class="report-panel"><div class="panel-heading"><h2>Inbox</h2><button type="button" class="button-ghost" id="notificationReadAll">Mark all read</button></div>' +
       (data.items.length ? '<div class="information-list">' + data.items.map(n => '<article class="feedback-card"><span class="tag tag-neutral">' + (n.read ? 'Read' : 'Unread') +
         '</span><p>' + esc(n.message) + '</p><small>' + esc(niceDate(n.created_at)) + '</small><button class="text-button" type="button" data-notification-id="' + n.id + '" data-feedback-id="' + n.feedback_id + '">Open feedback →</button></article>').join("") +
@@ -94,6 +97,7 @@
         await api("/api/notifications/preferences", { method: "PUT", body: JSON.stringify({
           desktop_enabled: desktop, review_reminders: form.review_reminders.checked,
         }) });
+        if (sameAccount() && form.elements.teams_activity) await api("/api/teams/activity-preference",{method:"PUT",body:JSON.stringify({enabled:form.elements.teams_activity.checked})});
         if (sameAccount()) { notify("Notification preferences saved"); await render(); }
       } catch (error) { if (sameAccount()) notify(error.message); }
     });

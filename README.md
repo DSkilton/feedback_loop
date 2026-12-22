@@ -15,6 +15,8 @@ The prototype provides:
 - **Tutor-only** feedback closure and reopening.
 - Separate **aggregate QA reporting** dashboard.
 - A manually recorded Teams reference for initial assessment feedback.
+- Class-wide feedback entry with recoverable local drafts, independent saves and version checks.
+- Course, department and staff allocation oversight, private notifications, review reminders and validated CSV/XLSX roster preview/import.
 
 > The local identity switch is a development tool. Keep the demo server bound to `127.0.0.1`.
 
@@ -31,13 +33,12 @@ PowerShell and full developer instructions are in [mvp/README.md](mvp/README.md)
 
 ### Repository branches
 
-- \`master\` — original 2025 Python teaching prototype.
-- \`archive/teaching-prototype-2025\` — preserved snapshot of that prototype.
-- \`feature/feedback-loop-mvp\` — first web MVP ([draft PR #9](https://github.com/DSkilton/feedback_loop/pull/9)).
-- \`feature/entra-teams-evidence-focus\` — Teams handoff, evidence and tutor focus ([draft PR #12](https://github.com/DSkilton/feedback_loop/pull/12)).
-- \`feature/feedback-workflow-observers-readmodels\` — lifecycle and reporting patterns ([draft PR #18](https://github.com/DSkilton/feedback_loop/pull/18)).
-- \`feature/feedback-loop-polish-regression-stories\` — copy cleanup and additional regressions ([draft PR #19](https://github.com/DSkilton/feedback_loop/pull/19)).
+- `master` — integrated web MVP; all ten feature PRs through #30 merged.
+- `archive/teaching-prototype-2025` — preserved original teaching prototype.
+- Feature branches correspond to individual GitHub tickets and are merged after passing CI.
 
 ### Development roadmap
+
+Next: independent pre-release assignment verification (#31), approved document templates (#32), Teams assignments and activity delivery (#26, #27, #33). No live Teams sync or approved production deployment yet.
 
 Follow the [issues](https://github.com/DSkilton/feedback_loop/issues) for Microsoft integration, learner and tutor co-design, accessible UI improvements, reporting and deployment work.

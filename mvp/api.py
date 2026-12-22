@@ -31,6 +31,7 @@ from .rosters import register_roster_routes
 from .verification import register_verification_routes
 from .documents import register_document_routes
 from .moderation import register_moderation_routes
+from .teams import register_teams_routes
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -488,7 +489,7 @@ def seed_demo(db: Session) -> None:
 
 
 def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: bool = True,
-               auth_mode: str | None = None) -> FastAPI:
+               auth_mode: str | None = None, teams_graph=None, teams_config=None) -> FastAPI:
     """Construct the local MVP. The default demo mode is OFF (fail closed)."""
     is_demo = (os.getenv("FEEDBACK_LOOP_DEMO_MODE") == "1") if demo_mode is None else demo_mode
     mode = "demo" if is_demo else (auth_mode or os.getenv("FEEDBACK_LOOP_AUTH_MODE", "disabled"))
@@ -556,6 +557,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     register_verification_routes(app, database, actor, User, Cohort, Enrollment, Assignment, CohortAssignment)
     register_document_routes(app, database, actor, User, Course, Cohort, Enrollment, Assignment, Feedback)
     register_moderation_routes(app, database, actor, User, Cohort, Course, Enrollment, Assignment, Feedback)
+    register_teams_routes(app, database, actor, CohortAssignment, Enrollment, teams_graph, teams_config)
 
     def accessible(db: Session, person: User, feedback_id: int) -> Feedback:
         thread = db.get(Feedback, feedback_id)
@@ -612,6 +614,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
             "auth_mode": mode, "csrf_token": request.session.get("csrf") if entra_config else None,
             "user": {"id": person.id, "name": person.name, "role": person.role},
             "can_view_oversight": oversight_scope.enabled(db, person),
+            "teams_enabled": person.role == "tutor" and teams_graph is not None and teams_config is not None,
             "can_manage_organisation": can_manage_organisation(person, is_demo),
             "cohorts": [
                 {"id": c.id, "name": c.name, "academic_year": c.academic_year,

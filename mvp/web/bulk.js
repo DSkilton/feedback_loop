@@ -54,6 +54,7 @@ class BulkFeedbackView {
 
   async load() {
     this.rows = new Map();
+    this.teamsRows = new Map();
     this.justSaved.clear();
     this.resultMessage = "Only entered rows will be published. Unconfirmed submissions remain in this browser.";
     this.context = this.scope() + "|" + this.cohortId + "|" + this.assignmentId;
@@ -145,6 +146,7 @@ class BulkFeedbackView {
       '<label class="bulk-reference">Teams assignment reference<input data-global="teams_reference" minlength="3" maxlength="200" value="' + html(this.global.teams_reference) + '" placeholder="Teams assignment URL or reference"></label>' +
       '<label class="tick-row bulk-confirm"><input type="checkbox" data-global="teams_recorded_confirmed"' + (this.global.teams_recorded_confirmed ? " checked" : "") + '><span>I confirm this feedback has been recorded in Teams for the learners being submitted</span></label>' +
       '<label class="tick-row bulk-confirm"><input type="checkbox" data-global="feedback_required"' + (this.global.feedback_required ? " checked" : "") + '><span>Feedback requires learner action (next step required for each populated row)</span></label>' +
+      (state.bootstrap.teams_enabled ? '<button type="button" class="button-ghost" id="loadTeamsWork">Load Teams submitted work</button>' : '') +
       '</section><p id="draftStatus" role="status" class="bulk-save-status">' + html(this.storageError ? "Local save unavailable: " + this.storageError : "Drafts saved only in this browser") + '</p>' +
       '<div class="bulk-table-wrap"><table class="bulk-table"><thead><tr><th scope="col">Learner</th><th scope="col">Teacher feedback</th><th scope="col">Judgement</th><th scope="col">Work link / next step</th></tr></thead><tbody>' +
       this.learners().map((learner) => this.renderRow(learner)).join("") + '</tbody></table></div>' +
@@ -175,6 +177,7 @@ class BulkFeedbackView {
       '<input id="work-' + html(learner.id) + '" data-field="work_url" type="url" maxlength="500" placeholder="HTTPS Teams / SharePoint link" value="' + html(row.work_url) + '"' + locked + '>' +
       (this.global.feedback_required ? '<label class="sr-only" for="step-' + html(learner.id) + '">Next step for ' + html(learner.name) + '</label>' +
         '<textarea id="step-' + html(learner.id) + '" data-field="next_step" rows="2" maxlength="2000" placeholder="Action for learner"' + locked + '>' + html(row.next_step) + '</textarea>' : '') +
+      (this.teamsRows?.has(learner.id) ? '<p>Teams: ' + html(this.teamsRows.get(learner.id).status) + '</p>' + this.teamsRows.get(learner.id).links.map((link, i) => '<a href="' + html(link) + '" target="_blank" rel="noopener noreferrer">Submitted resource ' + (i+1) + '</a> ').join('') : '') +
       '</td></tr>';
   }
 
@@ -192,6 +195,18 @@ class BulkFeedbackView {
     $("bulkAssignment").addEventListener("change", async (event) => {
       try { await this.switchContext(this.cohortId, event.target.value); }
       catch (error) { this.setStatus(error.message); }
+    });
+    $("loadTeamsWork")?.addEventListener("click", async event => {
+      const button = event.currentTarget, context = this.context;
+      button.disabled = true;
+      try {
+        const result = await api("/api/teams/submissions?cohort_id=" + encodeURIComponent(this.cohortId) + "&assignment_id=" + encodeURIComponent(this.assignmentId), {method:"POST"});
+        if (state.page === "bulk" && this.context === context && this.scope() === context.split("|")[0]) {
+          this.teamsRows = new Map(result.rows.map(row => [row.learner_id, row]));
+          this.paint();
+        }
+      } catch (error) { if (this.context === context) this.setStatus(error.message); }
+      finally { button.disabled = false; }
     });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

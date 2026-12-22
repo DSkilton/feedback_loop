@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/*.sqlite*
+.env
+.env.*
+**/node_modules
+**/*.docx
+deployment/*.env

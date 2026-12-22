@@ -20,7 +20,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, select, update
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, select, update, text
 from sqlalchemy.exc import IntegrityError
 from .entra import EntraConfig, configure_entra_routes, session_identity, verify_csrf
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -34,6 +34,7 @@ from .moderation import register_moderation_routes
 from .teams import register_teams_routes
 from .teams_sync import FeedbackPublication, queue_publication, register_sync_routes
 from .teams_activity import register_activity_routes
+from .deployment import validate_deployment, require_schema
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -502,9 +503,13 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         raise ValueError("Demo identity switching and Microsoft authentication cannot be combined.")
     entra_config = EntraConfig.from_env() if mode == "entra" else None
     url = db_url or os.getenv("FEEDBACK_LOOP_DB_URL", "sqlite:///./feedback_loop_mvp.db")
+    deployment = validate_deployment(url, is_demo, mode)
     engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
     sessions = sessionmaker(engine, expire_on_commit=False)
-    Base.metadata.create_all(engine)
+    if deployment == "staging":
+        require_schema(engine)
+    else:
+        Base.metadata.create_all(engine)
     if is_demo and engine.dialect.name == "sqlite":
         upgrade_local_feedback_schema(engine)
     read_model = AggregateReportReadModel()
@@ -522,6 +527,15 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
     if entra_config:
         configure_entra_routes(app, entra_config)
+
+    @app.get("/healthz")
+    def health():
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception:
+            raise HTTPException(503, "Database unavailable.")
+        return {"status": "ok"}
 
     @app.get("/api/auth-mode")
     def auth_mode_status():
@@ -1205,4 +1219,4 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     return app
 
 
-app = create_app()
+app = None if os.getenv("FEEDBACK_LOOP_SCHEMA_ONLY") == "1" else create_app()

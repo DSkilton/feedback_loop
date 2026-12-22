@@ -64,3 +64,38 @@ jobs:
           exit 1
       - name: Run Cypress browser journeys
         run: npm run test:e2e
+
+  postgres-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: feedback
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: feedback
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U feedback -d feedback"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      FEEDBACK_LOOP_DB_URL: postgresql+psycopg://feedback:synthetic-ci-only@127.0.0.1:5432/feedback
+      FEEDBACK_LOOP_DEPLOYMENT_MODE: staging
+      FEEDBACK_LOOP_AUTH_MODE: disabled
+      FEEDBACK_LOOP_DEMO_MODE: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install application
+        run: python -m pip install -r mvp/requirements.txt
+      - name: Migrate empty PostgreSQL database
+        run: alembic upgrade head
+      - name: Check schema and fail-closed staging health
+        run: |
+          alembic check
+          python -c 'from fastapi.testclient import TestClient; from mvp.api import app; c=TestClient(app); assert c.get("/healthz").status_code==200; assert c.get("/api/bootstrap",headers={"X-Demo-User":"tutor-1"}).status_code==403'

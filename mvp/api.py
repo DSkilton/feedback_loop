@@ -30,6 +30,7 @@ from .notifications import FeedbackNotificationObserver, register_notification_r
 from .rosters import register_roster_routes
 from .verification import register_verification_routes
 from .documents import register_document_routes
+from .moderation import register_moderation_routes
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -554,6 +555,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     register_roster_routes(app, database, actor, User, Course, Cohort, Enrollment, is_demo)
     register_verification_routes(app, database, actor, User, Cohort, Enrollment, Assignment, CohortAssignment)
     register_document_routes(app, database, actor, User, Course, Cohort, Enrollment, Assignment, Feedback)
+    register_moderation_routes(app, database, actor, User, Cohort, Course, Enrollment, Assignment, Feedback)
 
     def accessible(db: Session, person: User, feedback_id: int) -> Feedback:
         thread = db.get(Feedback, feedback_id)

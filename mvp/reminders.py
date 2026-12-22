@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from .notifications import due_review_reminders
+from .verification import due_iv_reminders
 
 
 def main():
@@ -25,7 +26,7 @@ def main():
     url = os.getenv("FEEDBACK_LOOP_DB_URL")
     if not url:
         parser.error("Explicitly configure FEEDBACK_LOOP_DB_URL to match the application database.")
-    from .api import Enrollment, Feedback, StructuredFeedbackEvent
+    from .api import Cohort, Enrollment, Feedback, StructuredFeedbackEvent, User
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     engine = create_engine(url)
     try:
@@ -34,6 +35,7 @@ def main():
                 with Session(engine) as db:
                     count = due_review_reminders(db, Feedback, Enrollment, StructuredFeedbackEvent,
                                                  now=datetime.now(timezone.utc), after_hours=args.after_hours)
+                    count += due_iv_reminders(db, User, Cohort, Enrollment, today=datetime.now(timezone.utc).date())
                     db.commit()
                 logging.info("Review reminder run completed: %s created", count)
             except Exception:

@@ -95,3 +95,4 @@ Live College authentication, a verified IT-managed roster, Graph/Teams synchroni
 ## Learner QA
 
 Use the [learner and tutor QA guide](docs/qa-pilot.md) to review accessibility, clarity, mobile layout and feedback-loop progression.
+\n## Extension workstreams (22 December 2026)\n\n- [Template-driven documents](../docs/documents.md) and [post-assessment moderation](../docs/moderation.md). Approved template catalogue required.\n- [Teams submitted work](../docs/teams.md), [feedback publication outbox](../docs/teams-publication.md) and [activity delivery](../docs/teams-activity.md): tested with injected mocks; no live tenant enabled.\n- [PostgreSQL staging and release gates](../docs/deployment.md): clean versioned migration and fail-closed non-production staging. Actual production deployment is deliberately blocked.\n

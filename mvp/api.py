@@ -33,6 +33,7 @@ from .documents import register_document_routes
 from .moderation import register_moderation_routes
 from .teams import register_teams_routes
 from .teams_sync import FeedbackPublication, queue_publication, register_sync_routes
+from .teams_activity import register_activity_routes
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -491,7 +492,7 @@ def seed_demo(db: Session) -> None:
 
 
 def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: bool = True,
-               auth_mode: str | None = None, teams_graph=None, teams_config=None) -> FastAPI:
+               auth_mode: str | None = None, teams_graph=None, teams_config=None, activity_config=None) -> FastAPI:
     """Construct the local MVP. The default demo mode is OFF (fail closed)."""
     is_demo = (os.getenv("FEEDBACK_LOOP_DEMO_MODE") == "1") if demo_mode is None else demo_mode
     mode = "demo" if is_demo else (auth_mode or os.getenv("FEEDBACK_LOOP_AUTH_MODE", "disabled"))
@@ -561,6 +562,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     register_moderation_routes(app, database, actor, User, Cohort, Course, Enrollment, Assignment, Feedback)
     register_teams_routes(app, database, actor, CohortAssignment, Enrollment, teams_graph, teams_config)
     register_sync_routes(app, database, actor, Feedback, Enrollment, teams_config)
+    register_activity_routes(app, database, actor, activity_config if teams_graph is not None else None)
 
     def accessible(db: Session, person: User, feedback_id: int) -> Feedback:
         thread = db.get(Feedback, feedback_id)

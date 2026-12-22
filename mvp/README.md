@@ -17,7 +17,7 @@ A **teacher-led** platform for closing the feedback loop. The learner and tutor 
 - Students and tutors belong to an approved **teaching cohort**. Tutors see only assigned learners and cohort assignments. A second fictional cohort is included to test access boundaries.
 - Tutors can select assignment-specific **assessment criteria/rubrics** and write short personal feedback against them.
 - Teachers can create long-term **learner improvement targets**, link feedback from several assignments, then confirm achievement or reopen the target with a written professional judgement. Learners can read their own targets but cannot close them.
-- Individual student boards are private. Admin users have only aggregate reporting in the MVP.
+- Individual student boards are private. Quality staff and allocated staff have scoped, read-only oversight; teaching writes remain cohort/owner scoped.
 - Pastoral notes are not part of the current feedback or reporting models.
 
 ## Run locally
@@ -65,7 +65,16 @@ The `mvp_report_counters` and `mvp_domain_events` tables are created automatical
 
 Read [Microsoft integration setup](docs/college-integration.md) before configuring Entra ID. Authentication is disabled by default unless development mode or Entra ID is explicitly selected.
 
-The previous teaching prototype remains on branch \`archive/teaching-prototype-2025\`, with its source still on the original \`master\` until this work is reviewed.
+The original teaching prototype is preserved on `archive/teaching-prototype-2025`; `master` now contains the integrated MVP.
+
+## Additional implemented workflows
+
+- Bulk teacher feedback, recoverable IndexedDB drafts, idempotent independent learner saves, meaningful teacher review decisions and version-checked status changes (PR #25).
+- [Organisation and staff allocations](../docs/organisation.md) (PR #28), including scoped oversight and one coordinator per course/year.
+- [Notification inbox and reminder worker](../docs/notifications.md) (PR #29); no live Teams delivery.
+- [CSV/XLSX roster validation and preview-first import](../docs/rosters.md) (PR #30).
+
+Latest integrated CI on 26 November 2026: 85 Python tests, 92% coverage, 8 Cypress journeys; all passed. Accessibility, security and institutional approval remain separate gates. Run `npm install` then `npm run test:e2e` against a separate local seeded demo server.
 
 ## Workflow
 
@@ -79,7 +88,7 @@ The previous teaching prototype remains on branch \`archive/teaching-prototype-2
 
 ## Deliberately out of scope for this MVP
 
-Live College authentication and a **verified, IT-managed roster** (although an optional Entra OIDC scaffold and synthetic cohort memberships exist); Graph/Teams synchronisation; automatic reminders; genuine pastoral records; programme-lead enrolment administration; multi-tutor permission mapping; deadlines; antivirus scanning and secure evidence storage; production migration tooling; exports and retention policy. These remain tracked in GitHub issues and require College agreement.
+Live College authentication, a verified IT-managed roster, Graph/Teams synchronisation, production scheduler deployment, genuine pastoral records, pre-release IV, secure evidence storage and malware scanning, reviewed production migrations, exports and retention policy remain outstanding. Local roster import and notifications are not live institutional integrations.
 
 ## Learner QA
 

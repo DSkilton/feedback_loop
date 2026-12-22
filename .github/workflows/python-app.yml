@@ -33,6 +33,7 @@ jobs:
           node --check mvp/web/notifications.js
           node --check mvp/web/rosters.js
           node --check mvp/web/verification.js
+          node --check mvp/web/moderation.js
 
   browser:
     needs: test

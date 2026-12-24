@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import hashlib
 import json
+from contextlib import asynccontextmanager
 from uuid import UUID
 from urllib.parse import urlparse
 from collections import defaultdict
@@ -32,6 +33,7 @@ from .rosters import register_roster_routes
 from .verification import register_verification_routes
 from .documents import register_document_routes
 from .moderation import register_moderation_routes
+from .graph_pilot import load_graph_pilot
 from .teams import register_teams_routes
 from .teams_sync import FeedbackPublication, queue_publication, register_sync_routes
 from .teams_activity import register_activity_routes
@@ -503,6 +505,9 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         raise ValueError("Unrecognised authentication mode")
     if is_demo and (auth_mode == "entra" or os.getenv("FEEDBACK_LOOP_AUTH_MODE") == "entra"):
         raise ValueError("Demo identity switching and Microsoft authentication cannot be combined.")
+    graph_pilot = any(key in os.environ for key in ("FEEDBACK_LOOP_GRAPH_PILOT_PATH", "FEEDBACK_LOOP_GRAPH_SECRET_FILE"))
+    if graph_pilot and (mode != "entra" or any(value is not None for value in (teams_graph, teams_config, activity_config))):
+        raise ValueError("The Teams pilot requires Entra sign-in and a separate read-only configuration.")
     entra_config = EntraConfig.from_env() if mode == "entra" else None
     url = db_url or os.getenv("FEEDBACK_LOOP_DB_URL", "sqlite:///./feedback_loop_mvp.db")
     deployment = validate_deployment(url, is_demo, mode)
@@ -526,7 +531,20 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     machine = FeedbackStateMachine()
     reconciler = ReportReconciliationService(read_model)
     publisher = FeedbackEventPublisher(audit_feedback_change, ReportProjectionObserver(), FeedbackNotificationObserver(Feedback))
-    app = FastAPI(title="Feedback Loop — Local MVP", version="0.1.0")
+    if graph_pilot:
+        teams_graph, teams_config = load_graph_pilot(entra_config)
+    read_only = bool(getattr(teams_config, "read_only", False))
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            if graph_pilot and teams_graph is not None:
+                teams_graph.client.close()
+            engine.dispose()
+
+    app = FastAPI(title="Feedback Loop — Local MVP", version="0.1.0", lifespan=lifespan)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
     if entra_config:
         configure_entra_routes(app, entra_config)
@@ -580,8 +598,8 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     register_document_routes(app, database, actor, User, Course, Cohort, Enrollment, Assignment, Feedback)
     register_moderation_routes(app, database, actor, User, Cohort, Course, Enrollment, Assignment, Feedback)
     register_teams_routes(app, database, actor, CohortAssignment, Enrollment, teams_graph, teams_config)
-    register_sync_routes(app, database, actor, Feedback, Enrollment, teams_config)
-    register_activity_routes(app, database, actor, activity_config if teams_graph is not None else None)
+    register_sync_routes(app, database, actor, Feedback, Enrollment, None if read_only else teams_config)
+    register_activity_routes(app, database, actor, activity_config if teams_graph is not None and not read_only else None)
 
     def accessible(db: Session, person: User, feedback_id: int) -> Feedback:
         thread = db.get(Feedback, feedback_id)
@@ -638,7 +656,9 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
             "auth_mode": mode, "csrf_token": request.session.get("csrf") if entra_config else None,
             "user": {"id": person.id, "name": person.name, "role": person.role},
             "can_view_oversight": oversight_scope.enabled(db, person),
-            "teams_enabled": person.role == "tutor" and teams_graph is not None and teams_config is not None,
+            "teams_enabled": person.role == "tutor" and teams_graph is not None and teams_config is not None
+                             and (not read_only or teams_config.enabled_for(person.id)),
+            "teams_read_only": read_only,
             "can_manage_organisation": can_manage_organisation(person, is_demo),
             "cohorts": [
                 {"id": c.id, "name": c.name, "academic_year": c.academic_year,
@@ -946,7 +966,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         if not payload.feedback_text.strip() or (payload.feedback_required and not payload.next_step.strip()):
             raise HTTPException(422, "Feedback text and, when required, an actionable next step are needed.")
         if payload.teams_publish_requested:
-            if teams_graph is None or teams_config is None:
+            if read_only or teams_graph is None or teams_config is None:
                 raise HTTPException(503, "Teams publication is not configured.")
             if payload.teams_recorded_confirmed:
                 raise HTTPException(422, "Choose manual confirmation or Teams publication, not both.")

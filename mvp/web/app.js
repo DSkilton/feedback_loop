@@ -13,6 +13,7 @@ const columns = [
 ];
 const state = { identity: "tutor-1", mode: "disabled", bootstrap: null, threads: [], targets: [], page: "board", learnerFilter: "all", cohortFilter: "all", selected: null };
 const $ = (id) => document.getElementById(id);
+const teamsLookup = createTeamsLookup(api);
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -67,6 +68,7 @@ async function refresh() {
     state.targets = state.bootstrap.user.role === "admin" ? [] : await api("/api/targets");
     state.page = state.bootstrap.user.role === "admin" ? "reports" : "board";
     updateNavigation();
+    $("entraLogin").hidden = true;
     $("entraLogout").hidden = state.mode !== "entra";
     await render();
     window.notifications?.activate();
@@ -87,7 +89,7 @@ function updateNavigation() {
   $("verificationNav").hidden = !state.bootstrap || admin;
   $("rosterNav").hidden = !state.bootstrap?.can_manage_organisation;
   $("boardNav").hidden = admin;
-  $("bulkNav").hidden = admin || state.bootstrap?.user.role !== "tutor";
+  $("bulkNav").hidden = state.mode !== "demo" || admin || state.bootstrap?.user.role !== "tutor";
   document.querySelectorAll("[data-page]").forEach(button => {
     const active = button.dataset.page === state.page;
     button.classList.toggle("active", active);
@@ -345,6 +347,7 @@ function populateFeedbackChoices() {
   populateFeedbackRubricsAndTargets();
 }
 function populateFeedbackRubricsAndTargets(preferredCriterion) {
+  teamsLookup.refresh();
   const aid = $("assignmentSelect").value;
   const learner = $("learnerSelect").value;
   const cohort = $("cohortSelect").value;
@@ -367,6 +370,7 @@ function openCreate() {
   if (cohorts.some((c) => c.id === state.cohortFilter)) $("cohortSelect").value = state.cohortFilter;
   populateFeedbackChoices();
   $("newDialog").showModal();
+  teamsLookup.open(state.bootstrap);
 }
 
 function teamsReference(value) {
@@ -428,7 +432,7 @@ async function openThread(fid, conflict = null) {
     (t.work_url ? '<div class="teams-reference"><strong>Learner work</strong>' + teamsReference(t.work_url) + '</div>' : '') +
     '<div class="teams-reference"><strong>Initial feedback in Teams</strong>' + teamsReference(t.teams_reference) +
     '<small>' + (t.teams_publication ? 'Teams status: ' + escapeHtml(t.teams_publication.status) + ' · ' + escapeHtml(t.teams_publication.detail) : t.teams_handoff?.confirmed_at ? 'Teacher confirmed recording in Teams · ' + niceDate(t.teams_handoff.confirmed_at) : 'Legacy reference; no confirmed handoff') + '</small></div></div>' +
-    (t.teams_publication && ["synced","action_needed"].includes(t.teams_publication.status) ? '<form class="feedback-form" id="republishForm"><label>Revised teacher feedback<textarea name="feedback_text" required maxlength="4000">' + escapeHtml(t.feedback_text) + '</textarea></label><button class="button-ghost">Save revision and request republication</button></form>' : '') +
+    (!state.bootstrap.teams_read_only && t.teams_publication && ["synced","action_needed"].includes(t.teams_publication.status) ? '<form class="feedback-form" id="republishForm"><label>Revised teacher feedback<textarea name="feedback_text" required maxlength="4000">' + escapeHtml(t.feedback_text) + '</textarea></label><button class="button-ghost">Save revision and request republication</button></form>' : '') +
     '<section class="evidence-section"><h3>Evidence of improvement</h3>' +
     (t.evidence.length
       ? '<ul class="evidence-list">' + t.evidence.map((e) => '<li><div><strong>' + escapeHtml(e.filename) +
@@ -570,6 +574,7 @@ $("identitySelect").addEventListener("change", async (event) => {
     if (state.page === "bulk") await window.bulkFeedback.flush();
     window.notifications?.stop();
     state.identity = nextIdentity;
+    teamsLookup.clear();
     state.bootstrap = null;
     state.threads = [];
     state.targets = [];

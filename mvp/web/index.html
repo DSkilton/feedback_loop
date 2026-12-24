@@ -7,6 +7,7 @@
   <title>Feedback Loop · College pilot</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/draft-store.js" defer></script>
+  <script src="/assets/teams-lookup.js" defer></script>
   <script src="/assets/app.js" defer></script>
   <script src="/assets/bulk.js" defer></script>
   <script src="/assets/organisation.js" defer></script>
@@ -94,6 +95,11 @@
         <option value="very_good">Very good</option>
         <option value="excellent">Excellent</option>
       </select></label>
+      <section hidden id="teamsLookup" aria-label="Read-only Teams lookup">
+        <button type="button" id="checkSubmission" class="button-ghost">Check Teams submission</button>
+        <p id="submissionStatus" role="status"></p>
+        <div id="submissionLinks"></div>
+      </section>
       <label>Link to learner's work (optional)<input type="url" name="work_url" maxlength="500" placeholder="https://teams.microsoft.com/..."></label>
       <label>Next step<input name="next_step" maxlength="2000" placeholder="A specific action for the student to take"></label>
       <label>Development focus <span class="optional">(optional)</span><input name="focus_tag" maxlength="50" placeholder="e.g. Debugging"></label>

@@ -224,3 +224,4 @@ cypress/screenshots/
 cypress/videos/
 feedback_loop_cypress.db
 feedback_loop_cypress.db-*
+*.dump

@@ -15,18 +15,45 @@ curl --fail http://127.0.0.1:8000/healthz
 
 The Alembic baseline is a frozen revision for an empty database, not a conversion of existing SQLite files. Never stamp existing databases without schema/data reconciliation. Review every future migration, run backup and dry-run on a copy, migrate in a maintenance window, verify the expected revision and start the app. The health endpoint only returns a generic database-up/down status. CI checks a clean PostgreSQL migration and staging authentication denial; local migration tests compare the schema with metadata.
 
-## Backup and restore rehearsal (synthetic staging only)
+## Rehearse a synthetic recovery
 
-Run database backups from an authorised account and store them in encrypted, restricted storage. Do not print or commit credentials. Example commands from the compose directory:
+Run this from the repository root with Python 3.11+ and Docker Compose v2 with Linux containers and `up --wait` support. Use a local development engine with a Unix socket or Windows named pipe so the HTTP probes reach the right machine. The host needs no PostgreSQL installation or database credentials.
 
-```bash
-umask 077
-docker compose -f compose.staging.yml exec -T postgres pg_dump -U feedback -d feedback -Fc > feedback-staging.dump
-docker compose -f compose.staging.yml exec -T postgres createdb -U feedback feedback_restore_test
-docker compose -f compose.staging.yml exec -T postgres pg_restore -U feedback -d feedback_restore_test < feedback-staging.dump
+```sh
+python deployment/rehearse.py
 ```
 
-Verify the restored schema version, row counts, audit history and application checks using an isolated instance. Do not overwrite the source database. Remove rehearsal artifacts according to approved retention. Record backup and restore time and recovery targets. This runbook has not been rehearsed against a College database.
+The same command runs in the `postgres-recovery` GitHub Actions job. Each run generates two unique Compose project names and passwords. It ignores inherited Feedback Loop settings and Compose project files, keeps PostgreSQL off the host network and publishes each web app on a temporary loopback port. Ordinary staging still defaults to port 8000.
+
+| Stage | What a passing run proves |
+| --- | --- |
+| Source | A fresh PostgreSQL 16 cluster accepts the Alembic migration. One synthetic feedback thread has a learner comment, a small attachment, a tutor review, a timeline and a structured audit history. |
+| Backup | The staging image starts. A custom-format `pg_dump` leaves the source snapshot unchanged. The archive stays in memory. |
+| Recovery | A second cluster receives a new `feedback_restored` database from `template0`. A single-transaction `pg_restore` succeeds without migrating or seeding the target. |
+| Before startup | `alembic check`, the revision, row counts, ordered data and sequence values agree. Checks include evidence bytes and ownership, tutor approval and reporting counters. This runs before the app can initialise missing reporting state. |
+| After startup | Both apps report healthy with authentication disabled. Demo identities get HTTP 403 from the board and evidence endpoints. The restored data still matches. |
+| Database outage | With the restored web process still running, stopping its PostgreSQL service changes `/healthz` to HTTP 503. Restarting the database returns it to 200. The access and data checks pass again. |
+
+A successful run prints `PASS` after cleanup. The timings cover the dump, database creation and restore, and the interval from database creation through the first restored app and data checks. The latter excludes provisioning, image builds and the separate database restart test. These measurements describe a small synthetic fixture. The College still needs to agree acceptable downtime and data loss and test them at representative scale.
+
+[Initial backup and restore on 24 December 2026](https://github.com/DSkilton/feedback_loop/actions/runs/51632869898/job/159596245843) used revision `20261222_initial`. It verified 30 rows across 15 populated tables and 24 sequences. The 117,581-byte archive took 0.19 s to create, the restore took 0.43 s and recovery through final verification took 23.22 s.
+
+On failure, inspect the failing step and rerun from scratch after correcting it. The script attempts to remove its own containers, volumes, networks and locally built images on exit. If interrupted, use `docker compose ls -a` and the exact `feedback-drill-...` names printed at startup to identify leftovers. Never remove a shared staging volume. No dump or password is required for a rerun.
+
+## Manual backup for authorised staging operators
+
+Keep real learner data out of staging. Store any retained backup in encrypted, access-controlled storage and follow the agreed retention schedule. The manual example below uses a POSIX shell and a separate, previously unused database name. For the automated rehearsal above, Python transfers the binary archive directly on both Windows and Linux.
+
+```sh
+set -eu
+umask 077
+archive=$(mktemp ./feedback-staging-XXXXXXXX.dump)
+docker compose -f compose.staging.yml exec -T postgres pg_dump -U feedback -d feedback -Fc > "$archive"
+docker compose -f compose.staging.yml exec -T postgres createdb -U feedback -T template0 feedback_restore_test
+docker compose -f compose.staging.yml exec -T postgres pg_restore -U feedback --single-transaction --exit-on-error --no-owner --no-privileges -d feedback_restore_test < "$archive"
+```
+
+Stop if the target exists. Check the restored revision, counts, history, evidence and application behaviour against the source before using the restored copy. Record elapsed times and discrepancies. This example omits cluster roles, grants and external files. Rehearse those separately before a production release.
 
 ## Release blockers
 

@@ -99,3 +99,15 @@ jobs:
         run: |
           alembic check
           python -c 'from fastapi.testclient import TestClient; from mvp.api import app; c=TestClient(app); assert c.get("/healthz").status_code==200; assert c.get("/api/bootstrap",headers={"X-Demo-User":"tutor-1"}).status_code==403'
+
+  postgres-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rehearse synthetic staging backup and recovery
+        run: python3 deployment/rehearse.py

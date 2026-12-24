@@ -76,7 +76,7 @@ The original teaching prototype is preserved on `archive/teaching-prototype-2025
 - [Notification inbox and reminder worker](../docs/notifications.md) (PR #29); no live Teams delivery.
 - [CSV/XLSX roster validation and preview-first import](../docs/rosters.md) (PR #30).
 
-Latest integrated CI on 26 November 2026: 85 Python tests, 92% coverage, 8 Cypress journeys; all passed. Accessibility, security and institutional approval remain separate gates. Run `npm install` then `npm run test:e2e` against a separate local seeded demo server.
+[Continuous integration](https://github.com/DSkilton/feedback_loop/actions/workflows/python-app.yml) covers Python, JavaScript syntax, browser journeys, PostgreSQL migrations and the synthetic recovery rehearsal. Accessibility, security and institutional approval remain separate gates. Run `npm install` then `npm run test:e2e` against a separate local seeded demo server.
 
 ## Workflow
 
@@ -95,4 +95,9 @@ Live College authentication, a verified IT-managed roster, Graph/Teams synchroni
 ## Learner QA
 
 Use the [learner and tutor QA guide](docs/qa-pilot.md) to review accessibility, clarity, mobile layout and feedback-loop progression.
-\n## Extension workstreams (22 December 2026)\n\n- [Template-driven documents](../docs/documents.md) and [post-assessment moderation](../docs/moderation.md). Approved template catalogue required.\n- [Teams submitted work](../docs/teams.md), [feedback publication outbox](../docs/teams-publication.md) and [activity delivery](../docs/teams-activity.md): tested with injected mocks; no live tenant enabled.\n- [PostgreSQL staging and release gates](../docs/deployment.md): clean versioned migration and fail-closed non-production staging. Actual production deployment is deliberately blocked.\n
+
+## Extension workstreams
+
+- [Template-driven documents](../docs/documents.md) and [post-assessment moderation](../docs/moderation.md). Approved template catalogue required.
+- [Teams submitted work](../docs/teams.md), [feedback publication outbox](../docs/teams-publication.md) and [activity delivery](../docs/teams-activity.md): tested with injected mocks; no live tenant enabled.
+- [PostgreSQL staging and release gates](../docs/deployment.md): run `python deployment/rehearse.py` from the repository root to check the staging image, backup and recovery using synthetic data. Production deployment remains blocked.

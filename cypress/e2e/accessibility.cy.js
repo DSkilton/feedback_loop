@@ -46,6 +46,7 @@ describe("Keyboard access to the feedback board", () => {
     activate("#addCriterionButton");
     cy.get('#criterionForm [name="code"]').should("have.focus");
     cy.press(keys.ESC);
+    cy.get("#criterionDialog").should("not.be.visible");
     cy.get("#addCriterionButton").should("have.focus");
     cy.press(keys.ESC);
     cy.get("#createButton").should("have.focus");
@@ -132,6 +133,7 @@ describe("Keyboard access to the feedback board", () => {
     cy.get("#newDialog").should("be.visible");
     fitsWidth("#newForm");
     cy.press(keys.ESC);
+    cy.get("#newDialog").should("not.be.visible");
     switchView("learner-1", "My feedback board");
     fitsWidth("html");
     openCard(2);

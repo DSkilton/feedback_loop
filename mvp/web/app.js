@@ -585,6 +585,13 @@ $("identitySelect").addEventListener("change", async (event) => {
     navButtons.forEach(button => { button.disabled = false; });
   }
 });
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing || event.repeat || event.key !== "Escape") return;
+  const dialog = event.target.closest("dialog[open]");
+  if (!dialog) return;
+  event.preventDefault();
+  dialog.close();
+});
 document.addEventListener("click", async (event) => {
   const page = event.target.closest("[data-page]");
   if (page) {

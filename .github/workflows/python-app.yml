@@ -126,6 +126,15 @@ jobs:
           with pytest.raises(RuntimeError, match="restricted feedback_runtime"):
               require_schema(create_engine(os.environ["FEEDBACK_LOOP_DB_URL"]))
           PY
+      - name: Test a separate evidence retention login on the disposable database
+        env:
+          FEEDBACK_LOOP_SCHEMA_ONLY: "1"
+          FEEDBACK_LOOP_DB_URL: postgresql+psycopg://feedback_runtime:runtime-for-isolated-synthetic-ci-only@127.0.0.1:5432/feedback
+          FEEDBACK_LOOP_RETENTION_DB_URL: postgresql+psycopg://feedback_retention:retention-for-isolated-synthetic-ci-only@127.0.0.1:5432/feedback
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -X -U feedback -d feedback < deployment/retention.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -X -U feedback -d feedback -c "ALTER ROLE feedback_retention LOGIN PASSWORD 'retention-for-isolated-synthetic-ci-only'"
+          python -m deployment.check_retention
       - name: Check fail-closed staging health as the runtime login
         env:
           FEEDBACK_LOOP_DB_URL: postgresql+psycopg://feedback_runtime:runtime-for-isolated-synthetic-ci-only@127.0.0.1:5432/feedback

@@ -37,6 +37,18 @@ PowerShell and full developer instructions are in [mvp/README.md](mvp/README.md)
 - `archive/teaching-prototype-2025` — preserved original teaching prototype.
 - Feature branches correspond to individual GitHub tickets and are merged after passing CI.
 
+### Pilot preparation
+
+Use fictional records only. There is no approved Microsoft test tenant and no human trial result.
+
+| Review | Where to start |
+| --- | --- |
+| Privacy and safeguarding | [Draft impact assessment](docs/pilot-privacy.md), [data flows and processing register](docs/pilot-data-flows.md), [learner explanation](docs/learner-privacy.md) |
+| Account and class access | [Microsoft integration](mvp/docs/college-integration.md), [provisioning and revocation](docs/provisioning.md), [oversight](docs/organisation.md) |
+| Session planning | [Supervised rehearsal](mvp/docs/qa-pilot.md) and [class performance checks](docs/performance.md) |
+
+Reports show totals. Quality also has a separate read-only oversight screen with individual feedback across courses. Review that scope before handling personal records. Private attachment downloads are restricted to the authorised participants.
+
 ### Development roadmap
 
 The MVP includes independent assignment verification, moderation and document generation. Teams integration is tested with simulated services. Live College sign-in and production deployment remain disabled.

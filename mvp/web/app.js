@@ -24,7 +24,15 @@ function niceDate(value) {
 function labelFor(status) {
   return columns.find((c) => c.key === status)?.name || (status === "INFORMATION" ? "For information" : status);
 }
+document.querySelectorAll("dialog").forEach(dialog => {
+  dialog.addEventListener("close", () => { dialog.querySelector(".dialog-status").textContent = ""; });
+});
 function notify(text) {
+  const status = [...document.querySelectorAll("dialog[open] .dialog-status")].at(-1);
+  if (status) {
+    status.textContent = text;
+    return;
+  }
   const toast = $("toast");
   toast.textContent = text;
   toast.classList.add("show");
@@ -66,7 +74,7 @@ async function refresh() {
     const text = state.mode === "entra"
       ? '<p>Sign in using your College account.</p><a class="button-primary" href="/auth/login">Sign in with Microsoft</a>'
       : '<p>Start the local development server with <code>FEEDBACK_LOOP_DEMO_MODE=1</code>.</p>';
-    $("app").innerHTML = '<div class="error-panel"><h2>Unable to access the workspace</h2><p>' + escapeHtml(err.message) + '</p>' + text + '</div>';
+    $("app").innerHTML = '<div class="error-panel" role="alert"><h2>Unable to access the workspace</h2><p>' + escapeHtml(err.message) + '</p>' + text + '</div>';
   }
 }
 function updateNavigation() {
@@ -80,7 +88,12 @@ function updateNavigation() {
   $("rosterNav").hidden = !state.bootstrap?.can_manage_organisation;
   $("boardNav").hidden = admin;
   $("bulkNav").hidden = admin || state.bootstrap?.user.role !== "tutor";
-  document.querySelectorAll("[data-page]").forEach((button) => button.classList.toggle("active", button.dataset.page === state.page));
+  document.querySelectorAll("[data-page]").forEach(button => {
+    const active = button.dataset.page === state.page;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
 }
 function filterThreads() {
   return state.threads.filter((item) =>
@@ -90,7 +103,7 @@ function filterThreads() {
 function card(thread) {
   const isTeacher = state.bootstrap.user.role === "tutor";
   const type = thread.feedback_required ? "Feedback required" : "For information";
-  return '<article class="feedback-card" tabindex="0" aria-label="' + escapeHtml(thread.assignment) + ' feedback for ' + escapeHtml(thread.learner) + '">' +
+  return '<article class="feedback-card" aria-label="' + escapeHtml(thread.assignment) + ' feedback for ' + escapeHtml(thread.learner) + '">' +
     '<div class="card-top"><span class="module-label">' + escapeHtml(thread.module) + '</span><span class="card-date">' + niceDate(thread.updated_at) + '</span></div>' +
     (isTeacher && thread.cohort_name ? '<div class="cohort-byline">' + escapeHtml(thread.cohort_name) + '</div>' : '') +
     '<h3>' + escapeHtml(thread.assignment) + '</h3>' +
@@ -99,7 +112,13 @@ function card(thread) {
     '<p class="feedback-excerpt">' + escapeHtml(thread.feedback_text) + '</p>' +
     (thread.next_step ? '<div class="next-step"><span class="step-label">NEXT STEP</span>' + escapeHtml(thread.next_step) + '</div>' : '') +
     '<div class="card-foot"><span class="tag ' + (thread.feedback_required ? "tag-action" : "tag-info") + '">' + type + '</span>' +
-    '<button class="text-button" type="button" data-open="' + thread.id + '">Open →</button></div></article>';
+    '<button class="text-button" type="button" aria-haspopup="dialog" data-open="' + thread.id + '">Open' +
+    '<span class="sr-only"> ' + escapeHtml(thread.assignment) + (isTeacher ? ' for ' + escapeHtml(thread.learner) : '') +
+    ' (' + escapeHtml(labelFor(thread.status)) + ')</span> <span aria-hidden="true">→</span></button></div></article>';
+}
+function focusThreadCard(fid) {
+  const button = document.querySelector('.feedback-card [data-open="' + Number(fid) + '"]');
+  if (document.activeElement === document.body) (button || $("boardNav")).focus();
 }
 function renderBoard() {
   const isTeacher = state.bootstrap.user.role === "tutor";
@@ -122,8 +141,8 @@ function renderBoard() {
     : "";
   $("app").innerHTML =
     '<section class="page-heading"><div><div class="eyebrow">WELCOME BACK, ' + escapeHtml(fullName.toUpperCase()) + '</div><h1>' + headline + '</h1><p>' + greeting + '</p></div>' +
-    (isTeacher ? '<button class="button-primary" id="createButton" type="button">＋ Share feedback</button>' : '<span class="pale-pill">Your private workspace</span>') + '</section>' +
-    '<div class="intro-strip"><span class="intro-symbol">✦</span><p><strong>Feedback is a conversation.</strong> Read your tutor’s comments, take the next step, and submit your work for review. Only a tutor can close the loop.</p></div>' +
+    (isTeacher ? '<button class="button-primary" id="createButton" type="button" aria-haspopup="dialog">＋ Share feedback</button>' : '<span class="pale-pill">Your private workspace</span>') + '</section>' +
+    '<div class="intro-strip"><span class="intro-symbol" aria-hidden="true">✦</span><p><strong>Feedback is a conversation.</strong> Read your tutor’s comments, take the next step, and submit your work for review. Only a tutor can close the loop.</p></div>' +
     '<section class="metrics" aria-label="Board overview"><div class="metric"><span>Actions on board</span><strong>' + required.length + '</strong></div><div class="metric"><span>In progress</span><strong>' + working + '</strong></div><div class="metric"><span>Awaiting tutor</span><strong>' + review + '</strong></div><div class="metric"><span>Completed</span><strong>' + done + '</strong></div></section>' +
     (isTeacher ? renderCohortOverview() : '') +
     renderTargetsSection() +
@@ -144,12 +163,13 @@ function renderBoard() {
     $("targetCohortSelect")?.addEventListener("change", populateTargetLearners);
   }
   const select = $("learnerFilter");
-  if (select) select.addEventListener("change", async (event) => { state.learnerFilter = event.target.value; await render(); });
+  if (select) select.addEventListener("change", async (event) => { state.learnerFilter = event.target.value; await render(); $("learnerFilter")?.focus(); });
   const cohort = $("cohortFilter");
   if (cohort) cohort.addEventListener("change", async (event) => {
     state.cohortFilter = event.target.value;
     state.learnerFilter = "all";
     await render();
+    $("cohortFilter")?.focus();
   });
 }
 
@@ -172,7 +192,7 @@ function renderTargetsSection() {
     (state.cohortFilter === "all" || target.cohort_id === state.cohortFilter));
   const cards = targets.map((target) => {
     const links = target.linked_feedback.map((item) =>
-      '<button type="button" class="target-link text-button" data-open="' + item.feedback_id + '">' +
+      '<button type="button" class="target-link text-button" aria-haspopup="dialog" data-open="' + item.feedback_id + '">' +
       escapeHtml(item.assignment) + ' · ' + escapeHtml(labelFor(item.status)) + '</button>').join('');
     const possible = state.threads.filter((thread) =>
       thread.learner_id === target.learner_id && thread.cohort_id === target.cohort_id &&
@@ -292,7 +312,7 @@ async function renderTutorFocus() {
       ? '<div class="focus-grid">' + filtered.map((f) =>
         '<article class="focus-card"><span class="step-label">' + escapeHtml(f.learner) + '</span><strong>' + escapeHtml(f.focus) + '</strong>' +
         '<p>Appears in ' + f.assignment_count + ' assignments (' + f.feedback_count + ' feedback entries)</p>' +
-        '<div>' + f.threads.map((t) => '<button class="text-button focus-link" type="button" data-open="' + t.feedback_id + '">' + escapeHtml(t.assignment) + ' →</button>').join("") + '</div></article>'
+        '<div>' + f.threads.map((t) => '<button class="text-button focus-link" type="button" aria-haspopup="dialog" data-open="' + t.feedback_id + '">' + escapeHtml(t.assignment) + ' →</button>').join("") + '</div></article>'
       ).join("") + '</div>'
       : '<p class="focus-empty">No recurring focus areas have been marked yet. Repeated tutor tags will appear here, not AI-generated learner judgements.</p>');
 }
@@ -309,6 +329,9 @@ async function render() {
     renderBoard();
     if (state.bootstrap.user.role === "tutor") await renderTutorFocus();
   }
+  const heading = $("app").querySelector("h1")?.textContent;
+  const count = state.page === "board" ? ". Feedback records shown: " + filterThreads().length : "";
+  $("pageStatus").textContent = (heading || "") + count;
 }
 function populateFeedbackChoices() {
   const cohortId = $("cohortSelect").value;
@@ -390,6 +413,7 @@ async function openThread(fid) {
   state.selected = fid;
   state.selectedVersion = t.version;
   state.selectedRequiresAction = t.feedback_required;
+  const activeForm = document.activeElement.closest("#threadDetail form")?.id;
   $("detailTitle").textContent = t.assignment;
   $("threadDetail").innerHTML =
     '<div class="detail-overview"><div class="detail-tags"><span class="tag tag-action">' + escapeHtml(labelFor(t.status)) + '</span><span class="tag tag-neutral">' + escapeHtml(t.module) + '</span></div><div class="detail-meta">Learner · ' + escapeHtml(t.learner) +
@@ -407,7 +431,7 @@ async function openThread(fid) {
       ? '<ul class="evidence-list">' + t.evidence.map((e) => '<li><div><strong>' + escapeHtml(e.filename) +
           '</strong><small>' + escapeHtml(e.uploaded_by) + ' · ' + niceDate(e.created_at) + (e.caption ? ' · ' + escapeHtml(e.caption) : '') +
           '</small></div><button class="button-ghost" type="button" data-evidence="' + t.id + ':' + e.id + '" data-filename="' +
-          escapeHtml(e.filename) + '">Download</button></li>').join("") + '</ul>'
+          escapeHtml(e.filename) + '">Download<span class="sr-only"> ' + escapeHtml(e.filename) + '</span></button></li>').join("") + '</ul>'
       : '<p class="quiet">No evidence attached yet.</p>') +
     (state.bootstrap.user.role === "learner" && (t.status === "IN_PROGRESS" || t.status === "READY_FOR_REVIEW")
       ? '<form id="evidenceForm" class="evidence-form"><label>Attach evidence <small>PDF, PNG, JPEG or TXT · up to 2 MiB each · maximum 5 files</small><input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.txt" required></label><label>Short description (optional)<input type="text" maxlength="250" name="caption" placeholder="What does this file show?"></label><button class="button-ghost" type="submit">Attach evidence</button></form>'
@@ -421,7 +445,12 @@ async function openThread(fid) {
       '<div class="timeline-entry"><span class="timeline-marker ' + (entry.type === "comment" ? "marker-comment" : "") + '"></span><div><div class="timeline-meta"><strong>' + escapeHtml(entry.actor) + '</strong><span>' + niceDate(entry.at) + '</span></div><p>' + escapeHtml(entry.text).replace(/\n/g, "<br>") + '</p></div></div>'
     ).join("") : '<p class="quiet">No updates recorded yet.</p>') +
     '</div><form id="commentForm" class="comment-form"><label for="commentText">Add to the conversation</label><textarea name="commentText" id="commentText" rows="3" maxlength="2000" required placeholder="Explain progress, ask for support, or offer guidance."></textarea><button class="button-primary" type="submit">Post comment</button></form>';
-  if (!$("threadDialog").open) $("threadDialog").showModal();
+  if (!$("threadDialog").open) {
+    $("threadDetail").scrollTop = 0;
+    $("threadDialog").showModal();
+  } else if (activeForm) {
+    $(activeForm)?.querySelector("textarea, input, button")?.focus();
+  }
   $("republishForm")?.addEventListener("submit", async event => {
     event.preventDefault();
     try {
@@ -458,6 +487,7 @@ async function changeStatus(fid, status) {
     await api("/api/threads/" + fid + "/status", { method: "POST", body: JSON.stringify(payload) });
     $("threadDialog").close();
     await refresh();
+    focusThreadCard(fid);
     notify("Progress updated");
   } catch (error) {
     if (error.status === 409) {
@@ -494,6 +524,7 @@ $("identitySelect").addEventListener("change", async (event) => {
     await refresh();
   } finally {
     picker.disabled = false;
+    if (document.activeElement === document.body) picker.focus();
     navButtons.forEach(button => { button.disabled = false; });
   }
 });
@@ -605,7 +636,7 @@ $("criterionForm").addEventListener("submit", async (event) => {
     populateFeedbackRubricsAndTargets(criterion.id);
     $("criterionDialog").close();
     notify("Assessment criterion added");
-  } catch (error) { $("criterionError").textContent = error.message; }
+  } catch (error) { $("criterionError").textContent = error.message; $("criterionError").focus(); }
 });
 document.addEventListener("submit", async (event) => {
   if (event.target.id !== "targetForm") return;
@@ -625,6 +656,7 @@ $("newForm").addEventListener("submit", async (event) => {
   const data = Object.fromEntries(form.entries());
   data.feedback_required = $("newForm").elements.feedback_required.checked;
   data.teams_recorded_confirmed = $("newForm").elements.teams_recorded_confirmed.checked;
+  if (!data.judgement) delete data.judgement;
   if (!data.criterion_id) delete data.criterion_id;
   else data.criterion_id = Number(data.criterion_id);
   if (!data.target_id) delete data.target_id;
@@ -633,8 +665,9 @@ $("newForm").addEventListener("submit", async (event) => {
     await api("/api/threads", { method: "POST", body: JSON.stringify(data) });
     $("newDialog").close();
     await refresh();
+    if (document.activeElement === document.body) $("createButton")?.focus();
     notify("Teacher feedback added to the board");
-  } catch (error) { $("createError").textContent = error.message; }
+  } catch (error) { $("createError").textContent = error.message; $("createError").focus(); }
 });
 async function initialise() {
   try {

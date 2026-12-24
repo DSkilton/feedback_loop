@@ -21,7 +21,7 @@ $session.FullName
 python -m uvicorn mvp.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open <http://127.0.0.1:8000> on that machine. Use the seeded fictional accounts only. All references to Teams are simulated. Never open a live tenant, enter real coursework or add personal details. The role selector is a demo control. It grants access to other fictional views and does not test College sign-in.
+Open <http://127.0.0.1:8000> on that machine. Keep the [facilitator sheet](http://127.0.0.1:8000/assets/pilot-session.html) in a separate facilitator window, or print the [standalone file](../web/pilot-session.html) before starting. It holds task counts in memory only. Use one tally per pair per task. Close it between groups after transferring the combined totals to the approved record. Use the seeded fictional accounts only. All references to Teams are simulated. Never open a live tenant, enter real coursework or add personal details. The role selector is a demo control. It grants access to other fictional views and does not test College sign-in.
 
 ## Suggested roles and session
 
@@ -88,7 +88,7 @@ For manual screen-reader checks, record the browser and assistive technology com
 
 ### Quality / IT tests
 
-- [ ] Admin sees **aggregate** statistics but not individual feedback, evidence or private pastoral records.
+- [ ] Quality sees totals on Reports. Separately, check the wider **read-only Oversight** view. Quality can see names, feedback, timelines and review notes across courses. Allocated staff should see only their scope. Neither route should allow a Quality user to download private attachments. Do not enter pastoral records.
 - [ ] Another learner cannot view or download a classmate's attachments.
 - [ ] Try harmless unsupported files, a renamed text file with a PDF extension and an oversized text fixture. Confirm refusal without supplying any actual malware.
 - [ ] Anonymous requests and untrusted identity headers are rejected when development mode is disabled.
@@ -139,7 +139,17 @@ With a separate, freshly seeded local synthetic server running, install the repo
 
 ```sh
 npm install --no-package-lock
-npm run test:e2e -- --spec cypress/e2e/accessibility.cy.js
+npm run test:e2e -- --spec "cypress/e2e/accessibility.cy.js,cypress/e2e/supervised-pilot.cy.js"
 ```
 
-The automated journeys exercise keyboard activation, dialog focus, role switching, a tutor and learner conversation, direct rejection of learner closure, information-only reopening and a 320-pixel layout. Keep the human observations and automated results separate.
+The automated journeys exercise keyboard activation, dialog focus, role switching, a tutor and learner conversation, direct rejection of learner closure, information-only reopening and a 320-pixel layout. The supervised rehearsal also uses a fresh fictional action, a text upload, an authorised download, two denied downloads, a return, resubmission and tutor sign-off. Keep the human observations and automated results separate.
+
+## After a supervised session
+
+| Stage | Independent / attempted | Shared obstacle | Change to try | Retest result |
+| --- | --- | --- | --- | --- |
+| Understand the next action | — | — | — | — |
+| Act and submit | — | — | — | — |
+| Revise and find the decision | — | — | — | — |
+
+Use the corresponding task counts from the sheet. Include prompted and blocked tasks in attempts. Mark missing stages untested. If a stage combines two tasks, add both numerators and both denominators and label the unit as tasks. Take any stop condition to the designated College contact first. For a reproducible, non-sensitive issue, use the fictional steps and propose one change with the expected outcome for the next session. The facilitator and the College decide whether to repeat.

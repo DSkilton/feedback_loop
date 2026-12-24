@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Feedback Loop · Facilitator sheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(.75rem,4vw,3rem);max-width:66rem;font:1rem/1.55 system-ui,sans-serif;color:#172e39;background:#f6f9f8}
+h1,h2,p{margin:.4rem 0 .8rem}
+h1{line-height:1.18;font-size:clamp(1.8rem,5vw,2.6rem)}
+header,fieldset,footer{border:1px solid #bfccc9;border-radius:.85rem;background:white;margin:0 0 1.2rem;padding:1rem}
+header{border-top:.45rem solid #006953}
+strong,legend{font-weight:700;color:#005645}
+.warning{background:#fff2de;border-left:.35rem solid #9c4000;padding:.7rem}
+fieldset{min-width:0}
+legend{padding:0 .4rem;font-size:1.08rem}
+.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:1rem}
+input,button{display:block;font:inherit;border-radius:.4rem;min-height:2.75rem;border:1px solid #49605d;padding:.4rem}
+input[type=number]{width:100%;margin-top:.25rem}
+input[type=checkbox]{display:inline-block;vertical-align:middle;width:1.4rem;margin-right:.6rem;accent-color:#006953}
+button{cursor:pointer;background:#006953;color:white;padding:.55rem 1rem}
+button+button{background:white;color:#172e39}
+:focus-visible{outline:3px solid #8f3d9d;outline-offset:3px}
+nav{display:flex;flex-wrap:wrap;gap:.8rem}
+output{font-weight:700;display:block;margin-top:.7rem}
+@media print{body{font-size:10pt;background:white;padding:0}nav,.controls{display:none}fieldset,footer,header{break-inside:avoid;padding:.45rem;margin-bottom:.5rem}.counts{grid-template-columns:repeat(4,1fr)}input[type=number]{min-height:1.5rem}}
+</style>
+</head>
+<body>
+<header>
+<strong>FEEDBACK LOOP &nbsp; / &nbsp; SUPERVISED PRACTICE</strong>
+<h1>Can the pair complete the feedback loop?</h1>
+<p>Allow 25 minutes. Use fictional records and an approved session. Tell the pair they can skip, pause or stop. Give each task before offering a hint.</p>
+<p class="warning">Stop if private information appears, someone sees restricted evidence or a learner can close their own action. Follow the College incident process separately.</p>
+<p>Use one tally per task per pair. Count assistive technology as independent. Count help with the steps as prompted. Exclude skipped tasks from attempts. Keep this page open across pairs. Reloading clears all counts.</p>
+</header>
+<main>
+<form id="sheet" autocomplete="off">
+<div id="tasks"></div>
+<footer>
+<h2>Debrief · 23–25 min</h2>
+<p>Ask what the next step meant, who makes the final decision and where the review is shown. Which one change would help most? Record only common themes in the approved internal record.</p>
+<label><input type="checkbox" id="stop">A stop condition occurred</label><br>
+<label><input type="checkbox" id="access">The facilitator verified the access checks in the guide</label>
+<output id="summary" aria-live="polite"></output>
+<p id="decision" role="status"></p>
+<p class="controls">No details are sent or saved by this sheet. Print only to an approved location. Keep counts separate from software test results.</p>
+<nav aria-label="Facilitator controls">
+<button type="button" id="print">Print sheet</button>
+<button type="button" id="clear">Clear all tallies</button>
+</nav>
+</footer>
+</form>
+</main>
+<script>
+const tasks = [
+  ["0–4 min · Understand", "As Alex, find the Java setters action. Explain what to do next and how it differs from a longer-term target."],
+  ["4–8 min · Act", "Start work, ask a question and attach the prepared boundary.txt file. Check it appeared."],
+  ["8–10 min · Submit", "Explain the change and request review. Who can decide it is complete?"],
+  ["10–15 min · Revise", "As Jo, check the evidence and return the work with a reason. As Alex, find the reason, explain a revision and resubmit."],
+  ["15–19 min · Complete", "As Jo, record a judgement and close the action. As Alex, find the result and the tutor’s explanation."],
+  ["19–21 min · Keyboard", "With the keyboard, open a card, close it and check where focus returns. Repeat with the nested criterion dialog."],
+  ["21–23 min · Narrow layout", "At 320 CSS pixels, read the next step, open the discussion and reach all actions."]
+];
+const labels = ["Independent", "Prompted", "Blocked", "Skipped or untested"];
+const sheet = document.getElementById("sheet");
+const fields = tasks.map(([title, prompt]) => {
+  const item = document.createElement("fieldset");
+  item.innerHTML = "<legend>" + title + "</legend><p>" + prompt + "</p><div class='counts'></div><output></output>";
+  labels.forEach(label => {
+    const cell = document.createElement("label");
+    cell.textContent = label;
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.max = "999";
+    input.placeholder = "0";
+    cell.append(input);
+    item.querySelector(".counts").append(cell);
+  });
+  document.getElementById("tasks").append(item);
+  return item;
+});
+function update() {
+  let attempted = 0, independent = 0, blocked = 0, skipped = 0;
+  const totals = [];
+  for (const item of fields) {
+    const inputs = [...item.querySelectorAll("input")];
+    const [done, help, stuck, skip] = inputs.map(input => Number(input.value));
+    const valid = inputs.every(input => input.validity.valid);
+    const count = done + help + stuck;
+    item.querySelector("output").textContent = valid ? done + " independent out of " + count + " attempts" : "Enter whole counts from 0 to 999.";
+    totals.push(count + skip);
+    attempted += count;
+    independent += done;
+    blocked += stuck;
+    skipped += skip;
+  }
+  const valid = sheet.checkValidity();
+  document.getElementById("summary").textContent = valid ? independent + " independent out of " + attempted + " attempts · " + blocked + " blocked · " + skipped + " skipped" : "Check the highlighted task counts.";
+  const complete = valid && attempted > 0 && skipped === 0 && totals.every(n => n === totals[0]);
+  let message = "Incomplete. Check that each pair attempted every task and that access checks passed.";
+  if (document.getElementById("stop").checked) message = "Stop the session and follow the incident process.";
+  else if (valid && blocked) message = "Resolve the barriers and repeat the affected tasks.";
+  else if (complete && document.getElementById("access").checked) message = "Review prompts and feedback with the facilitator before deciding on another supervised session.";
+  document.getElementById("decision").textContent = message;
+}
+sheet.addEventListener("input", update);
+sheet.addEventListener("submit", event => event.preventDefault());
+document.getElementById("print").onclick = () => window.print();
+document.getElementById("clear").onclick = () => {
+  if (window.confirm("Erase all task counts and checks?")) {
+    sheet.reset();
+    update();
+  }
+};
+update();
+</script>
+</body>
+</html>

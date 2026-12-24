@@ -28,25 +28,30 @@ class Staging:
     def __init__(self, database):
         self.database = database
         self.project = f"feedback-drill-{secrets.token_hex(10)}"
-        self.password = secrets.token_hex(24)
+        self.credentials = {f"FEEDBACK_LOOP_{role}_PASSWORD": secrets.token_hex(24) for role in ("DB", "MIGRATION", "RUNTIME")}
 
     def compose(self, *args, data=b""):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("FEEDBACK_LOOP_", "COMPOSE_"))}
         env.update(
             COMPOSE_DISABLE_ENV_FILE="1",
-            FEEDBACK_LOOP_DB_PASSWORD=self.password,
-            FEEDBACK_LOOP_DB_URL=f"postgresql+psycopg://feedback:{self.password}@postgres:5432/{self.database}",
+            **self.credentials,
+            FEEDBACK_LOOP_DATABASE=self.database,
             FEEDBACK_LOOP_STAGING_PORT="0",
         )
         command = ["docker", "compose", "-p", self.project, "-f", "compose.staging.yml", "--profile", "migration"]
         result = subprocess.run([*command, *args], input=data, capture_output=True, cwd=ROOT, env=env, timeout=480)
         if result.returncode:
-            detail = result.stderr.decode(errors="replace").replace(self.password, "[redacted]")
+            detail = result.stderr.decode(errors="replace")
+            for password in self.credentials.values():
+                detail = detail.replace(password, "[redacted]")
             raise RuntimeError(f"{self.project} {args[0]} failed. {detail[-2500:]}")
         return result.stdout
 
     def postgres(self, *args, data=b""):
         return self.compose("exec", "-T", "postgres", *args, data=data)
+
+    def grant_runtime(self):
+        self.postgres("psql", "-X", "-U", "feedback_migrator", "-d", self.database, "-f", "/runtime.sql")
 
     def snapshot(self, action="verify"):
         raw = self.compose("run", "--rm", "--no-deps", "-T", "-e", "FEEDBACK_LOOP_SCHEMA_ONLY=1",
@@ -75,8 +80,7 @@ def cluster(database):
     print(f"Preparing {stack.project} for {database}", flush=True)
     try:
         stack.start_postgres()
-        services = ["web", "migrate"] if database == "feedback" else ["web"]
-        stack.compose("build", *services)
+        stack.compose("build", "web", "migrate")
         yield stack
     finally:
         stack.compose("down", "--volumes", "--rmi", "local", "--timeout", "5")
@@ -110,11 +114,12 @@ def compare(stack, expected):
 def rehearse():
     with cluster("feedback") as source:
         source.compose("run", "--rm", "--no-deps", "-T", "migrate")
+        source.grant_runtime()
         expected = source.snapshot("seed")
         source.check_web()
         compare(source, expected)
         start = monotonic()
-        archive = source.postgres("pg_dump", "-U", "feedback", "-Fc", "-d", "feedback")
+        archive = source.postgres("pg_dump", "-U", "feedback_migrator", "-Fc", "-d", "feedback")
         backup_seconds = monotonic() - start
         if not archive.startswith(b"PGDMP"):
             raise RuntimeError("Expected a PostgreSQL custom-format archive.")
@@ -123,11 +128,12 @@ def rehearse():
 
         with cluster("feedback_restored") as target:
             start = monotonic()
-            target.postgres("createdb", "-U", "feedback", "-T", "template0", target.database)
-            target.postgres("pg_restore", "-U", "feedback", "--single-transaction", "--exit-on-error",
+            target.postgres("createdb", "-U", "feedback", "-T", "template0", "-O", "feedback_migrator", target.database)
+            target.postgres("pg_restore", "-U", "feedback_migrator", "--single-transaction", "--exit-on-error",
                             "--no-owner", "--no-privileges", "-d", target.database, data=archive)
             restore_seconds = monotonic() - start
-            target.compose("run", "--rm", "--no-deps", "-T", "web", "alembic", "check")
+            target.grant_runtime()
+            target.compose("run", "--rm", "--no-deps", "-T", "migrate", "alembic", "check")
             compare(target, expected)
             port = target.check_web()
             compare(target, expected)
@@ -142,6 +148,7 @@ def rehearse():
     counts = expected["counts"]
     print(f"PASS. Revision {expected['version']}, {len(counts)} populated tables, {sum(counts.values())} rows, "
           f"{expected['sequences']} sequences. Health OK and authentication disabled on both instances.")
+    print("Restricted runtime verified on both clusters. Schema writes, evidence deletion and event changes were denied.")
     print(f"Restore {restore_seconds:.2f} s. Restore through app and data verification {verified_seconds:.2f} s.")
     print("Restored database restart verified. Health changed from 200 to 503 and back to 200. Data unchanged.")
     print(json.dumps(counts, sort_keys=True))

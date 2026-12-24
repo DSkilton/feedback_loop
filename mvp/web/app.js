@@ -406,10 +406,13 @@ function actionButtons(thread) {
   return targetLabels.map(([key, label]) => '<button type="button" class="' + (key === "CLOSED" ? "button-primary" : "button-ghost") +
     '" data-status="' + key + '" data-id="' + thread.id + '">' + escapeHtml(label) + '</button>').join("");
 }
-async function openThread(fid) {
+async function openThread(fid, conflict = null) {
   const identity = state.bootstrap?.user.id;
   const t = await api("/api/threads/" + fid);
   if (!identity || identity !== state.bootstrap?.user.id) return;
+  if (conflict && (!conflict.isConnected || !$("threadDialog").open)) return;
+  const draft = conflict ? [["progressEvidence", "Progress"], ["reviewNote", "Review"], ["reviewJudgement", "Judgement"], ["commentText", "Comment"]]
+    .map(([id, label]) => [id, label, $(id)?.value]).filter(([, , value]) => value) : [];
   state.selected = fid;
   state.selectedVersion = t.version;
   state.selectedRequiresAction = t.feedback_required;
@@ -475,8 +478,59 @@ async function openThread(fid) {
       notify("Comment added");
     } catch (e) { notify(e.message); }
   });
+  if (conflict) restoreDraft(draft, t.status);
 }
+function statusConflict(fid, conflict) {
+  const detail = $("threadDetail");
+  const actions = detail.querySelectorAll("button[data-status], form button");
+  actions.forEach(button => { button.disabled = true; });
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.className = "button-ghost";
+  reload.textContent = "Load latest feedback";
+  conflict.textContent = "Another update was saved first. Load the latest decision to review it. Your draft text will stay here. ";
+  conflict.append(reload);
+  reload.focus();
+  reload.addEventListener("click", async () => {
+    reload.disabled = true;
+    try {
+      await openThread(fid, conflict);
+    } catch (error) {
+      if (conflict.isConnected && $("threadDialog").open) {
+        reload.disabled = false;
+        reload.focus();
+        notify(error.message);
+      }
+    }
+  });
+}
+
+function restoreDraft(draft, status) {
+  const message = $("detailConflict");
+  message.tabIndex = -1;
+  message.textContent = "Latest status is " + labelFor(status) + ". Review the changes before submitting. Nothing was sent again.";
+  for (const [id, label, value] of draft) {
+    const field = $(id);
+    if (field) {
+      field.value = value;
+    } else {
+      const saved = document.createElement("p");
+      saved.textContent = label + " (unsent) — " + value;
+      message.append(saved);
+    }
+  }
+  message.focus();
+}
+
 async function changeStatus(fid, status) {
+  const conflict = $("detailConflict");
+  const dialog = $("threadDialog");
+  const identity = state.bootstrap?.user.id;
+  const active = () => dialog.open && conflict?.isConnected && identity === state.bootstrap?.user.id;
+  if (!active() || String(state.selected) !== String(fid)) return;
+  const buttons = dialog.querySelectorAll("button[data-status]");
+  if ([...buttons].some(button => button.disabled)) return;
+  buttons.forEach(button => { button.disabled = true; });
   try {
     const progress_note = $("progressEvidence")?.value || "";
     const payload = { status, progress_note, expected_version: state.selectedVersion };
@@ -485,16 +539,19 @@ async function changeStatus(fid, status) {
       payload.review_note = $("reviewNote")?.value || "";
     }
     await api("/api/threads/" + fid + "/status", { method: "POST", body: JSON.stringify(payload) });
-    $("threadDialog").close();
+    if (!active()) return;
+    dialog.close();
     await refresh();
     focusThreadCard(fid);
     notify("Progress updated");
   } catch (error) {
+    if (!active()) return;
     if (error.status === 409) {
-      const conflict = $("detailConflict");
-      if (conflict) conflict.textContent = "This feedback changed in another tab. Copy any unsent text, then reopen the record before trying again.";
+      statusConflict(fid, conflict);
+    } else {
+      buttons.forEach(button => { button.disabled = false; });
+      notify(error.message);
     }
-    notify(error.message);
   }
 }
 $("entraLogout").addEventListener("click", async () => {

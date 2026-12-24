@@ -6,6 +6,7 @@ import sys
 
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 if os.getenv("FEEDBACK_LOOP_SCHEMA_ONLY") != "1":
@@ -30,7 +31,7 @@ def drill_url(action):
     databases = {"seed": {"feedback"}, "verify": {"feedback", "feedback_restored"}}
     if url.database not in databases.get(action, set()) or url.query:
         raise RuntimeError("Unexpected recovery action or database.")
-    if (url.drivername, url.username, url.host, url.port) != ("postgresql+psycopg", "feedback", "postgres", 5432):
+    if (url.drivername, url.username, url.host, url.port) != ("postgresql+psycopg", "feedback_runtime", "postgres", 5432):
         raise RuntimeError("Recovery checks require the isolated Compose database.")
     mode = validate_deployment(url, os.getenv("FEEDBACK_LOOP_DEMO_MODE") != "0", os.getenv("FEEDBACK_LOOP_AUTH_MODE"))
     if mode != "staging":
@@ -102,10 +103,32 @@ def snapshot(db):
             "sequences": len(state), "digest": hashlib.sha256(content).hexdigest()}
 
 
+def check_permissions(engine):
+    denied = [
+        "CREATE TABLE public.forbidden_probe (id integer)",
+        "UPDATE alembic_version SET version_num = version_num WHERE false",
+        "DELETE FROM mvp_domain_events WHERE false",
+        "UPDATE mvp_events SET description = description WHERE false",
+        "DELETE FROM mvp_evidence WHERE false",
+    ]
+    with engine.connect() as conn:
+        conn.execute(text("UPDATE mvp_feedback SET version = version WHERE false"))
+        for statement in denied:
+            try:
+                with conn.begin_nested():
+                    conn.execute(text(statement))
+            except DBAPIError as error:
+                if error.orig.sqlstate != "42501":
+                    raise
+            else:
+                raise RuntimeError(f"Unexpected runtime privilege for {statement}")
+
+
 def main(action):
     url = drill_url(action)
     engine = create_engine(url, hide_parameters=True)
     require_schema(engine)
+    check_permissions(engine)
     with Session(engine) as db, db.begin():
         if action == "verify":
             db.execute(text("SET TRANSACTION READ ONLY"))

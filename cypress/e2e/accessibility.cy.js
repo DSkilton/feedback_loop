@@ -2,8 +2,8 @@ const keys = Cypress.Keyboard.Keys;
 const card = id => '.feedback-card [data-open="' + id + '"]';
 
 function activate(selector) {
-  cy.get(selector).focus();
-  cy.press(keys.ENTER);
+  cy.get(selector).focus().should("have.focus");
+  cy.press(selector === ".skip-link" ? keys.ENTER : keys.SPACE);
 }
 
 function openCard(id) {
@@ -39,7 +39,7 @@ describe("Keyboard access to the feedback board", () => {
     cy.get("#app").should("have.focus");
     cy.press(keys.TAB);
     cy.get("#createButton").should("have.focus").and("have.css", "outline-style", "solid");
-    cy.press(keys.ENTER);
+    cy.press(keys.SPACE);
     cy.get("#cohortSelect").should("have.focus");
     cy.press(keys.TAB);
     cy.get("#assignmentSelect").should("have.focus");
@@ -129,6 +129,7 @@ describe("Keyboard access to the feedback board", () => {
     cy.viewport(320, 640);
     fitsWidth("html");
     activate("#createButton");
+    cy.get("#newDialog").should("be.visible");
     fitsWidth("#newForm");
     cy.press(keys.ESC);
     switchView("learner-1", "My feedback board");

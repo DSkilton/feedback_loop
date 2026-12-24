@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, select, update, text
 from sqlalchemy.exc import IntegrityError
 from .entra import EntraConfig, configure_entra_routes, session_identity, verify_csrf
-from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import Mapped, Session, defer, mapped_column, sessionmaker
 from .base import Base
 from .organisation import OversightScope, can_manage_organisation, register_organisation_routes
 from .notifications import FeedbackNotificationObserver, register_notification_routes
@@ -35,6 +35,7 @@ from .teams import register_teams_routes
 from .teams_sync import FeedbackPublication, queue_publication, register_sync_routes
 from .teams_activity import register_activity_routes
 from .deployment import validate_deployment, require_schema
+from .evidence import EvidenceProtection, UNVERIFIED
 from .events import (FEEDBACK_CREATED, FEEDBACK_STATUS_CHANGED, FeedbackChanged, FeedbackEventPublisher)
 from .reporting import AggregateReportReadModel, ReportProjectionObserver
 from .reconciliation import ReportReconciliationService
@@ -279,7 +280,7 @@ class TeamsHandoff(Base):
 
 
 class Evidence(Base):
-    """Small private demonstration attachments stored inside the local demo DB."""
+    """Private attachment records, with encrypted payloads in protected mode."""
     __tablename__ = "mvp_evidence"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     feedback_id: Mapped[int] = mapped_column(ForeignKey("mvp_feedback.id"))
@@ -297,7 +298,7 @@ def check_evidence(name: str, content: bytes) -> tuple[str, str]:
     filename = name.replace(chr(92), "/").split("/")[-1].strip()
     suffix = Path(filename).suffix.lower()
     media_type = EVIDENCE_TYPES.get(suffix)
-    if not filename or len(filename) > 180 or not media_type:
+    if not filename or len(filename) > 180 or not filename.isprintable() or not media_type:
         raise HTTPException(422, "Use a PDF, PNG, JPEG or plain UTF-8 text file.")
     if not content or len(content) > MAX_EVIDENCE_BYTES:
         raise HTTPException(413, "Evidence must be between 1 byte and 2 MiB.")
@@ -504,6 +505,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     entra_config = EntraConfig.from_env() if mode == "entra" else None
     url = db_url or os.getenv("FEEDBACK_LOOP_DB_URL", "sqlite:///./feedback_loop_mvp.db")
     deployment = validate_deployment(url, is_demo, mode)
+    protection = EvidenceProtection.from_environment(is_demo)
     engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
     sessions = sessionmaker(engine, expire_on_commit=False)
     if deployment == "staging":
@@ -874,7 +876,9 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
         thread = accessible(db, person, fid)
         handoff = db.scalar(select(TeamsHandoff).where(TeamsHandoff.feedback_id == fid))
         publication = db.scalar(select(FeedbackPublication).where(FeedbackPublication.feedback_id == fid).order_by(FeedbackPublication.revision.desc()).limit(1)) if person.role == "tutor" else None
-        evidence = db.scalars(select(Evidence).where(Evidence.feedback_id == fid).order_by(Evidence.created_at)).all()
+        evidence = db.scalars(select(Evidence).options(defer(Evidence.data)).where(
+            Evidence.feedback_id == fid, Evidence.author_id == thread.learner_id,
+        ).order_by(Evidence.created_at)).all()
         reviews = db.scalars(select(FeedbackReview).where(FeedbackReview.feedback_id == fid).order_by(FeedbackReview.id)).all()
         return {
             **summarise(db, thread), "timeline": timeline(db, fid),
@@ -1113,39 +1117,69 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
 
 
     @app.post("/api/threads/{fid}/evidence", status_code=201)
-    async def upload_evidence(fid: int, file: UploadFile = File(...), caption: str = Form(default=""),
-                              person: User = Depends(actor), db: Session = Depends(database)):
+    def upload_evidence(fid: int, file: UploadFile = File(...), caption: str = Form(default=""),
+                        person: User = Depends(actor), db: Session = Depends(database)):
         thread = accessible(db, person, fid)
         if person.role != "learner" or thread.status not in (IN_PROGRESS, READY_FOR_REVIEW):
             raise HTTPException(403, "Only the learner can add evidence to active work.")
-        if len(caption) > 250:
-            raise HTTPException(422, "Evidence description is too long.")
-        count = len(db.scalars(select(Evidence.id).where(Evidence.feedback_id == fid)).all())
-        if count >= 5:
-            raise HTTPException(409, "This feedback action already has five attachments.")
-        content = await file.read(MAX_EVIDENCE_BYTES + 1)
+        if len(caption) > 250 or "\x00" in caption:
+            raise HTTPException(422, "Use a valid description of at most 250 characters.")
+        author, version = person.id, thread.version
+        db.rollback()
+        content = file.file.read(MAX_EVIDENCE_BYTES + 1)
         filename, media_type = check_evidence(file.filename or "", content)
-        record = Evidence(feedback_id=fid, author_id=person.id, filename=filename,
-                          media_type=media_type, digest=hashlib.sha256(content).hexdigest(),
-                          data=content, caption=caption.strip())
+        protection.scan(content)
+        changed = db.execute(update(Feedback).where(
+            Feedback.id == fid, Feedback.version == version, Feedback.learner_id == author,
+            Feedback.status.in_((IN_PROGRESS, READY_FOR_REVIEW)),
+        ).values(updated_at=utcnow()).execution_options(synchronize_session=False)).rowcount
+        if changed != 1:
+            raise HTTPException(409, "Feedback changed during scanning. Refresh before uploading again.")
+        learner = db.get(User, author)
+        if not learner or learner.role != "learner":
+            raise HTTPException(403, "Learner access is no longer available.")
+        accessible(db, learner, fid)
+        if db.scalar(select(Evidence.id).where(Evidence.feedback_id == fid).offset(4).limit(1)) is not None:
+            raise HTTPException(409, "This feedback action already has five attachments.")
+        record = Evidence(feedback_id=fid, author_id=author, filename=filename, media_type=media_type,
+                          digest=hashlib.sha256(content).hexdigest(), data=b"", caption=caption.strip())
+        if db.get_bind().dialect.name == "postgresql":
+            record.id = db.scalar(text("SELECT nextval(pg_get_serial_sequence('mvp_evidence', 'id'))"))
+            if record.id is None:
+                raise HTTPException(503, "Evidence storage is unavailable.")
         db.add(record)
-        db.flush()
-        db.add(Event(feedback_id=fid, actor_id=person.id,
-                     description=f"Attached evidence: {filename[:150]}"))
-        thread.updated_at = utcnow()
+        if record.id is None:
+            db.flush()
+        record.data = protection.seal(record, content)
+        db.add(Event(feedback_id=fid, actor_id=author, description="Attached evidence"))
         db.commit()
         return {"id": record.id, "filename": filename, "sha256": record.digest}
 
     @app.get("/api/threads/{fid}/evidence/{eid}")
     def download_evidence(fid: int, eid: int, person: User = Depends(actor),
                           db: Session = Depends(database)):
-        accessible(db, person, fid)
-        evidence = db.get(Evidence, eid)
-        if evidence is None or evidence.feedback_id != fid:
+        thread = accessible(db, person, fid)
+        attachment = select(Evidence).where(Evidence.id == eid, Evidence.feedback_id == fid,
+                                             Evidence.author_id == thread.learner_id)
+        evidence = db.scalar(attachment)
+        if evidence is None:
             raise HTTPException(404, "Evidence not found.")
-        suffix = Path(evidence.filename).suffix.lower()
+        user_id, role, author, digest = person.id, person.role, evidence.author_id, evidence.digest
+        content = protection.open(evidence)
+        filename, media_type = check_evidence(evidence.filename, content)
+        if filename != evidence.filename or media_type != evidence.media_type:
+            raise HTTPException(409, UNVERIFIED)
+        db.rollback()
+        protection.scan(content)
+        current = db.get(User, user_id)
+        if not current or current.role != role:
+            raise HTTPException(403, "Access is no longer available.")
+        thread = accessible(db, current, fid)
+        if thread.learner_id != author or db.scalar(attachment.with_only_columns(Evidence.digest)) != digest:
+            raise HTTPException(404, "Evidence not found.")
+        suffix = Path(filename).suffix.lower()
         return Response(
-            content=evidence.data, media_type=evidence.media_type,
+            content=content, media_type=media_type,
             headers={
                 "Content-Disposition": f'attachment; filename="evidence-{eid}{suffix}"',
                 "X-Content-Type-Options": "nosniff",

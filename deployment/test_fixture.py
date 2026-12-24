@@ -29,7 +29,7 @@ def seeded(fixture):
 def test_only_fresh_synthetic_source_can_be_seeded(fixture, seeded, monkeypatch):
     with pytest.raises(RuntimeError, match="non-empty"):
         fixture.seed(seeded)
-    prefix = "postgresql+psycopg://feedback@"
+    prefix = "postgresql+psycopg://feedback_runtime@"
     monkeypatch.setenv("FEEDBACK_LOOP_DB_URL", prefix + "postgres:5432/feedback_restored")
     assert fixture.drill_url("verify").database == "feedback_restored"
     with pytest.raises(RuntimeError, match="Unexpected"):
@@ -38,6 +38,13 @@ def test_only_fresh_synthetic_source_can_be_seeded(fixture, seeded, monkeypatch)
         monkeypatch.setenv("FEEDBACK_LOOP_DB_URL", prefix + location)
         with pytest.raises(RuntimeError):
             fixture.drill_url("seed")
+
+
+@pytest.mark.parametrize("login", ["feedback", "feedback_migrator"])
+def test_never_run_rehearsal_with_privileged_credentials(fixture, monkeypatch, login):
+    monkeypatch.setenv("FEEDBACK_LOOP_DB_URL", f"postgresql+psycopg://{login}@postgres:5432/feedback")
+    with pytest.raises(RuntimeError, match="isolated Compose"):
+        fixture.drill_url("seed")
 
 
 def test_rejects_changed_attachment_even_with_updated_digest(fixture, seeded):

@@ -1,0 +1,28 @@
+name: Evidence scanner
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  clamav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the scanner without starting system services or fetching signatures
+        run: |
+          sudo systemctl mask clamav-freshclam.service clamav-daemon.service clamav-daemon.socket
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          python -m pip install -r mvp/requirements.txt
+      - name: Exercise the evidence adapter against a private local clamd socket
+        run: python -m deployment.check_scanner

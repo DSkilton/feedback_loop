@@ -44,6 +44,12 @@ function checkEvidenceAccess(id) {
       expect(response.headers["x-content-type-options"]).to.equal("nosniff");
       expect(Cypress.Buffer.from(response.body).toString("utf8")).to.equal(evidence);
     });
+    cy.request({url: "/api/oversight/feedback/" + id, headers: {"X-Demo-User": "admin-1"}}).then(({body}) => {
+      expect(body.read_only).to.equal(true);
+      expect(body.feedback_text).to.equal("The validator handles positive input.");
+      expect(body).not.to.have.property("evidence");
+      expect(JSON.stringify(body)).not.to.include(evidence);
+    });
     for (const [identity, status] of [["learner-2", 404], ["admin-1", 403]]) {
       for (const resource of [thread, url]) {
         cy.request({ url: resource, headers: { "X-Demo-User": identity }, failOnStatusCode: false })
@@ -105,7 +111,7 @@ describe("Supervised pilot rehearsal", () => {
       switchTo("learner-1");
       cy.get(card(id)).should("contain", "Completed");
       openAction(id);
-      cy.get(".timeline").should("contain", firstChange).and("contain", secondChange).and("contain", "Review - Good: " + review);
+      cy.get(".timeline").should("contain", firstChange).and("contain", secondChange).and("contain", "Good: " + review);
       cy.get(".evidence-list").should("contain", "boundary.txt");
       cy.get(".detail-actions button, #evidenceForm").should("not.exist");
     });

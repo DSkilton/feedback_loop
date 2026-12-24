@@ -16,6 +16,7 @@
   <script src="/assets/moderation.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#app">Skip to main content</a>
   <div class="shell">
     <aside class="sidebar">
       <div class="identity">
@@ -26,12 +27,12 @@
       <nav aria-label="Main navigation">
         <button id="boardNav" class="nav-link active" type="button" data-page="board"><span aria-hidden="true">▦</span> Improvement board</button>
         <button id="bulkNav" class="nav-link" type="button" data-page="bulk" hidden><span aria-hidden="true">▤</span> Class feedback</button>
-        <button id="notificationsNav" class="nav-link" type="button" data-page="notifications" hidden>♧ Notifications <span id="notificationCount" aria-label="Unread notifications"></span></button>
-        <button id="oversightNav" class="nav-link" type="button" data-page="oversight" hidden>▦ Feedback oversight</button>
-        <button id="organisationNav" class="nav-link" type="button" data-page="organisation" hidden>⚙ Organisation</button>
+        <button id="notificationsNav" class="nav-link" type="button" data-page="notifications" hidden><span aria-hidden="true">♧</span> Notifications <span id="notificationCount" aria-label="Unread notifications"></span></button>
+        <button id="oversightNav" class="nav-link" type="button" data-page="oversight" hidden><span aria-hidden="true">▦</span> Feedback oversight</button>
+        <button id="organisationNav" class="nav-link" type="button" data-page="organisation" hidden><span aria-hidden="true">⚙</span> Organisation</button>
         <button id="moderationNav" class="nav-link" type="button" data-page="moderation" hidden>Moderation</button>
         <button id="verificationNav" class="nav-link" type="button" data-page="verification" hidden>Assignments / IV</button>
-        <button id="rosterNav" class="nav-link" type="button" data-page="rosters" hidden>▤ Roster import</button>
+        <button id="rosterNav" class="nav-link" type="button" data-page="rosters" hidden><span aria-hidden="true">▤</span> Roster import</button>
         <button id="reportsNav" class="nav-link" type="button" data-page="reports"><span aria-hidden="true">▥</span> Quality reporting</button>
       </nav>
       <div class="sidebar-bottom">
@@ -55,7 +56,8 @@
           <button class="button-ghost" type="button" id="entraLogout" hidden>Sign out</button>
         </div>
       </header>
-      <main id="app" aria-live="polite">
+      <div class="sr-only" id="pageStatus" role="status" aria-atomic="true"></div>
+      <main id="app" tabindex="-1">
         <p class="loading">Loading your workspace…</p>
       </main>
     </div>
@@ -64,8 +66,9 @@
   <dialog id="threadDialog" class="detail-dialog" aria-labelledby="detailTitle">
     <div class="modal-header">
       <div><span class="eyebrow">FEEDBACK CONVERSATION</span><h2 id="detailTitle">Feedback details</h2></div>
-      <button class="close-icon" type="button" data-close="threadDialog" aria-label="Close details">×</button>
+      <button class="close-icon" type="button" data-close="threadDialog" aria-label="Close details" autofocus>×</button>
     </div>
+    <div class="dialog-status" role="status" aria-atomic="true"></div>
     <div id="threadDetail" class="modal-scroll"></div>
   </dialog>
 
@@ -74,12 +77,13 @@
       <div><span class="eyebrow">TEACHER-AUTHORED FEEDBACK</span><h2 id="newTitle">Share feedback</h2></div>
       <button class="close-icon" type="button" data-close="newDialog" aria-label="Close form">×</button>
     </div>
+    <div class="dialog-status" role="status" aria-atomic="true"></div>
     <form id="newForm" class="feedback-form">
-      <label>Teaching cohort<select name="cohort_id" id="cohortSelect" required></select></label>
+      <label>Teaching cohort<select name="cohort_id" id="cohortSelect" required autofocus></select></label>
       <label>Learning assignment<select name="assignment_id" id="assignmentSelect" required></select></label>
       <label>Learner<select name="learner_id" id="learnerSelect" required></select></label>
       <div class="rubric-select-row"><label>Assessment criterion<select name="criterion_id" id="criterionSelect"><option value="">None selected</option></select></label>
-      <button type="button" class="button-ghost" id="addCriterionButton">＋ Add criterion</button></div>
+      <button type="button" class="button-ghost" id="addCriterionButton" aria-haspopup="dialog">＋ Add criterion</button></div>
       <label>Additional criterion note <span class="optional">(used if no structured criterion is selected)</span><input name="criterion" maxlength="160" placeholder="e.g. LO2 · Encapsulation"></label>
       <label>Teacher's feedback<textarea name="feedback_text" required maxlength="4000" rows="3" placeholder="Specific strengths and development points written by you"></textarea></label>
       <label>Judgement (optional)<select name="judgement">
@@ -107,7 +111,7 @@
         </details>
       </fieldset>
       <label class="tick-row"><input name="feedback_required" type="checkbox" checked> <span><strong>Feedback requires student action</strong><small>Untick for feedback shared for information only</small></span></label>
-      <div id="createError" class="form-error" role="alert"></div>
+      <div id="createError" class="form-error" role="alert" tabindex="-1"></div>
       <div class="form-buttons"><button type="button" class="button-ghost" data-close="newDialog">Cancel</button><button type="submit" class="button-primary">Share feedback</button></div>
     </form>
   </dialog>
@@ -116,11 +120,12 @@
       <div><span class="eyebrow">TUTOR · ASSIGNMENT RUBRIC</span><h2 id="criterionTitle">Add assessment criterion</h2></div>
       <button class="close-icon" type="button" data-close="criterionDialog" aria-label="Close criterion form">×</button>
     </div>
+    <div class="dialog-status" role="status" aria-atomic="true"></div>
     <form id="criterionForm" class="feedback-form">
       <p class="help" id="criterionContext"></p>
-      <label>Criterion code<input name="code" required maxlength="30" placeholder="e.g. P3, LO2"></label>
+      <label>Criterion code<input name="code" required autofocus maxlength="30" placeholder="e.g. P3, LO2"></label>
       <label>Criterion description<textarea name="description" required maxlength="300" rows="3" placeholder="Write the awarding-body criterion in your own teaching context"></textarea></label>
-      <div id="criterionError" class="form-error" role="alert"></div>
+      <div id="criterionError" class="form-error" role="alert" tabindex="-1"></div>
       <div class="form-buttons"><button type="button" class="button-ghost" data-close="criterionDialog">Cancel</button><button type="submit" class="button-primary">Add criterion</button></div>
     </form>
   </dialog>

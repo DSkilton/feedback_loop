@@ -46,6 +46,32 @@ class FeedbackDraftStore {
     return this.execute("readwrite", (store) => store.delete(key));
   }
 
+  async discard(prefix, expected, active) {
+    const database = await this.open();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction("drafts", "readwrite");
+      const store = transaction.objectStore("drafts");
+      const read = store.getAll(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+      const removed = [];
+      transaction.oncomplete = () => resolve(removed);
+      transaction.onabort = () => reject(new Error("Drafts changed or storage failed. Reload before trying again."));
+      read.onsuccess = () => {
+        if (!active()) return transaction.abort();
+        const keep = row => row.uncertain || row.submission || !expected.has(row.key);
+        const keepSettings = read.result.some(keep);
+        for (const row of read.result) {
+          if (!expected.has(row.key)) continue;
+          if (row.key !== prefix + row.learner_id || expected.get(row.key) !== JSON.stringify(row)) {
+            return transaction.abort();
+          }
+          if (keep(row) || (keepSettings && row.learner_id === "__meta__")) continue;
+          store.delete(row.key);
+          removed.push(row.learner_id);
+        }
+      };
+    });
+  }
+
   async list(prefix) {
     const all = await this.execute("readonly", (store) => store.getAll());
     return all.filter((item) => item.key.startsWith(prefix));

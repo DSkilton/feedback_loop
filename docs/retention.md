@@ -44,6 +44,12 @@ The role initially has no login. The administrator must set a separate secret wi
 
 The grants permit locking the feedback row during application, reading selection fields and deleting evidence. They exclude reading the file bytes, names and captions. The role can append timeline entries. The preview and holds are enforced by this command. Direct SQL access can bypass them, so keep the credentials restricted to the supervised operator. Reapply grants after a restore using the same role, omitting the role creation statement if it already exists.
 
+## Discard local class drafts
+
+In the synthetic tutor view open **Class feedback** and choose the cohort and assignment. Wait for **Saved locally**, select **Discard local drafts** and check the tutor, cohort and assignment in the confirmation. Cancelling keeps the drafts. Confirming removes editable drafts for that selection in this browser only. If another tab changes a draft first, reload and review it before trying again.
+
+A submission awaiting confirmation keeps its draft and shared settings to support safe retries. Other assignments, other accounts, published work and the server database stay unchanged. Use a fresh browser profile for each supervised trial and remove that profile afterwards.
+
 ## Limits
 
 Feedback, conversations, moderation, audit history and other records remain. Legacy timeline entries may contain original filenames. This procedure does not erase downloaded files, local drafts, exported documents, Teams records, replicas or backups. Reconcile holds and prior removals before a restored copy returns to service. Test those processes and agree separate retention rules before handling real learner information.

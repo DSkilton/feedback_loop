@@ -7,6 +7,7 @@ class BulkFeedbackView {
     this.writeQueue = Promise.resolve();
     this.timer = null;
     this.submitting = false;
+    this.discarding = false;
     this.justSaved = new Set();
     this.storageError = "";
     this.resultMessage = "Only entered rows will be published. Unconfirmed submissions remain in this browser.";
@@ -52,13 +53,60 @@ class BulkFeedbackView {
     this.paint();
   }
 
+  resetSettings() {
+    this.global = { teams_reference: "", teams_recorded_confirmed: false, teams_publish_requested: false, feedback_required: false, criterion_id: "" };
+  }
+
+  async discardDrafts() {
+    const form = $("bulkForm"), prefix = this.prefix(), tutor = state.bootstrap?.user;
+    const active = () => state.mode === "demo" && state.page === "bulk" && tutor?.role === "tutor" &&
+      state.bootstrap?.user === tutor && state.identity === tutor.id && !$("identitySelect").disabled && $("identitySelect").value === tutor.id &&
+      $("bulkForm") === form && this.prefix() === prefix && $("bulkCohort").value === this.cohortId &&
+      $("bulkAssignment").value === this.assignmentId && !this.submitting && !this.dirty.size;
+    if (this.discarding || this.submitting || !form) return;
+    if (this.dirty.size || this.storageError) return this.setStatus("Wait for a successful local save before discarding drafts.");
+    if (!active() || [tutor.id, this.cohortId, this.assignmentId].some(id => !id || id.includes("|"))) return;
+    this.discarding = true;
+    form.inert = true;
+    try {
+      await this.writeQueue;
+      if (!active()) return;
+      const expected = new Map();
+      for (const learner of this.learners()) {
+        const row = this.rows.get(learner.id);
+        if (row) expected.set(this.key(learner.id), JSON.stringify(row));
+      }
+      const key = this.key("__meta__");
+      if (![...this.rows.values()].some(row => row.submission || row.uncertain)) {
+        expected.set(key, JSON.stringify({ key, learner_id: "__meta__", value: this.global }));
+      }
+      const scope = [tutor.name, $("bulkCohort").selectedOptions[0].text, $("bulkAssignment").selectedOptions[0].text].join(" / ");
+      if (!window.confirm("Discard editable local drafts and unused settings for " + scope + " in this browser?\n\n" +
+          "Pending submissions and their settings are kept. Published feedback stays unchanged. This cannot be undone.")) return;
+      const removed = await window.feedbackDraftStore.discard(prefix, expected, active);
+      if (!active()) return;
+      for (const id of removed) {
+        if (id === "__meta__") this.resetSettings();
+        else this.rows.delete(id);
+      }
+      this.paint();
+      this.setStatus(removed.length ? "Editable local drafts discarded. Pending submissions kept." : "No editable local drafts to discard.");
+    } catch (error) {
+      if (active()) this.setStatus(error.message);
+    } finally {
+      this.discarding = false;
+      form.inert = false;
+      if (state.page === "bulk" && state.bootstrap?.user === tutor) $("discardDrafts")?.focus();
+    }
+  }
+
   async load() {
     this.rows = new Map();
     this.teamsRows = new Map();
     this.justSaved.clear();
     this.resultMessage = "Only entered rows will be published. Unconfirmed submissions remain in this browser.";
     this.context = this.scope() + "|" + this.cohortId + "|" + this.assignmentId;
-    this.global = { teams_reference: "", teams_recorded_confirmed: false, teams_publish_requested: false, feedback_required: false, criterion_id: "" };
+    this.resetSettings();
     try {
       const drafts = await window.feedbackDraftStore.list(this.prefix());
       for (const draft of drafts) {
@@ -152,6 +200,7 @@ class BulkFeedbackView {
       '<div class="bulk-table-wrap"><table class="bulk-table"><thead><tr><th scope="col">Learner</th><th scope="col">Teacher feedback</th><th scope="col">Judgement</th><th scope="col">Work link / next step</th></tr></thead><tbody>' +
       this.learners().map((learner) => this.renderRow(learner)).join("") + '</tbody></table></div>' +
       '<div class="bulk-footer"><p id="bulkResult" role="status" aria-live="polite">' + html(this.resultMessage) + '</p>' +
+      '<button id="discardDrafts" type="button" class="button-ghost"' + (this.submitting ? " disabled" : "") + '>Discard local drafts</button>' +
       '<button id="bulkSubmit" type="submit" class="button-primary">Submit populated feedback</button></div></form>';
     this.attach();
   }
@@ -184,6 +233,7 @@ class BulkFeedbackView {
 
   attach() {
     const form = $("bulkForm");
+    $("discardDrafts").addEventListener("click", () => this.discardDrafts());
     form.addEventListener("input", (event) => this.trackInput(event));
     form.addEventListener("change", (event) => this.trackInput(event));
     $("bulkCohort").addEventListener("change", async (event) => {
@@ -265,7 +315,7 @@ class BulkFeedbackView {
   }
 
   async submit() {
-    if (this.submitting) return;
+    if (this.submitting || this.discarding) return;
     if (this.storageError) return this.setStatus("Offline draft storage is unavailable; cannot safely submit: " + this.storageError);
     const rows = this.selectedRows();
     if (!rows.length) return this.setStatus("Enter feedback for at least one learner.");

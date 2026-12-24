@@ -9,10 +9,14 @@ safeguarding/DPIA review are still explicit release gates.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import secrets
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -28,14 +32,76 @@ ROLE_CLAIMS = {
 }
 
 
+SESSION_LIMIT = 8 * 60 * 60
+BASE_FIELDS = {"user_id", "role"}
+PROFILE_FIELDS = BASE_FIELDS | {"name", "enabled", "cohorts", "valid_from", "valid_until"}
+LOCAL_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate identity mapping key.")
+        result[key] = value
+    return result
+
+
+def read_mapping(path: Path) -> dict:
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+        if not isinstance(entries, dict):
+            raise ValueError
+        mapping = {}
+        users = set()
+        for key, entry in entries.items():
+            oid = str(UUID(key))
+            if oid != key.lower() or oid in mapping or not isinstance(entry, dict):
+                raise ValueError
+            if set(entry) not in (BASE_FIELDS, PROFILE_FIELDS) or entry["role"] not in ROLE_CLAIMS:
+                raise ValueError
+            if not LOCAL_ID.fullmatch(entry["user_id"]) or entry["user_id"] in users:
+                raise ValueError
+            if "cohorts" in entry:
+                cohorts, name = entry["cohorts"], entry["name"]
+                if entry["role"] == "admin" or type(entry["enabled"]) is not bool:
+                    raise ValueError
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100 or not name.isprintable():
+                    raise ValueError
+                if not isinstance(cohorts, list) or not all(LOCAL_ID.fullmatch(c) for c in cohorts):
+                    raise ValueError
+                if len(set(cohorts)) != len(cohorts) or (entry["enabled"] and not cohorts):
+                    raise ValueError
+                start = date.fromisoformat(entry["valid_from"])
+                end = date.fromisoformat(entry["valid_until"])
+                if start.isoformat() != entry["valid_from"] or end.isoformat() != entry["valid_until"] or start > end:
+                    raise ValueError
+            users.add(entry["user_id"])
+            mapping[oid] = entry
+        return mapping
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise ValueError("Approved identity mapping is unavailable, invalid or ambiguous.") from None
+
+
+def effective(entry: dict, today: date) -> bool:
+    if "enabled" not in entry:
+        return True
+    return entry["enabled"] and date.fromisoformat(entry["valid_from"]) <= today <= date.fromisoformat(entry["valid_until"])
+
+
+def fingerprint(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class EntraConfig:
     tenant_id: str
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     redirect_uri: str
-    session_secret: str
-    allowlist: dict[str, dict]
+    session_secret: str = field(repr=False)
+    allowlist: dict[str, dict] = field(repr=False)
+    allowlist_path: Path | None = None
 
     @classmethod
     def from_env(cls) -> "EntraConfig":
@@ -44,65 +110,72 @@ class EntraConfig:
         redirect = os.environ["FEEDBACK_LOOP_ENTRA_REDIRECT_URI"]
         secret = os.environ["FEEDBACK_LOOP_ENTRA_CLIENT_SECRET"]
         cookie_secret = os.environ["FEEDBACK_LOOP_SESSION_SECRET"]
-        allowlist_path = Path(os.environ["FEEDBACK_LOOP_ENTRA_ALLOWLIST_PATH"])
+        path = Path(os.environ["FEEDBACK_LOOP_ENTRA_ALLOWLIST_PATH"])
         parsed = urlsplit(redirect)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.path != "/auth/callback" or parsed.query or parsed.fragment:
-            raise ValueError("Entra redirect must be an explicit https://.../auth/callback URL.")
-        if len(cookie_secret) < 32 or len(secret) < 12:
-            raise ValueError("Secure OIDC client and cookie secrets must be configured.")
-        mapping = json.loads(allowlist_path.read_text(encoding="utf-8"))
-        if not isinstance(mapping, dict):
-            raise ValueError("Approved identity mapping must be a JSON object.")
-        for oid, value in mapping.items():
-            if str(UUID(oid)) != oid.lower() or not isinstance(value, dict):
-                raise ValueError("Identity mapping keys must be canonical object IDs.")
-            if value.get("role") not in ROLE_CLAIMS or not isinstance(value.get("user_id"), str):
-                raise ValueError("Each approved identity needs a local user ID and valid role.")
-        return cls(tenant, client, secret, redirect, cookie_secret, mapping)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment:
+            raise ValueError("A dedicated HTTPS callback is required.")
+        if parsed.path != "/auth/callback" or any(c.isspace() or c == "\\" for c in redirect):
+            raise ValueError("Invalid Entra callback.")
+        if len(cookie_secret.strip()) < 32 or len(secret.strip()) < 12 or cookie_secret == secret:
+            raise ValueError("Configure separate OIDC client and cookie secrets.")
+        return cls(tenant, client, secret, redirect, cookie_secret, read_mapping(path), path)
+
+    def current_mapping(self) -> dict:
+        return read_mapping(self.allowlist_path) if self.allowlist_path else self.allowlist
+
+    def active_mapping(self) -> dict:
+        today = datetime.now(timezone.utc).date()
+        return {key: value for key, value in self.current_mapping().items() if effective(value, today)}
+
+    def revision(self, mapping) -> str:
+        stamp = self.allowlist_path.stat().st_mtime_ns if self.allowlist_path else None
+        return fingerprint([self.tenant_id, self.client_id, mapping, stamp])
 
 
-def approved_identity(claims: dict, config: EntraConfig) -> dict:
-    """Return the pre-approved local identity for *validated ID-token claims*.
-
-    Never call this on an unverified token. Authlib's OIDC exchange must
-    validate signature, nonce, state, audience and expiry before this step.
-    """
-    expected_issuer = f"https://login.microsoftonline.com/{config.tenant_id}/v2.0"
-    if claims.get("tid") != config.tenant_id or claims.get("iss") != expected_issuer:
-        raise ValueError("Incorrect College tenant.")
-    if claims.get("aud") != config.client_id:
-        raise ValueError("Incorrect app audience.")
-    try:
-        oid = str(UUID(str(claims["oid"])))
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("A valid Microsoft object identifier is required.") from exc
-    entry = config.allowlist.get(oid)
-    if not entry:
-        raise ValueError("Account is not enrolled in the College pilot.")
-    roles = claims.get("roles", [])
-    if not isinstance(roles, list) or ROLE_CLAIMS[entry["role"]] not in roles:
-        raise ValueError("Required Microsoft Entra application role is missing.")
+def _approve(claims: dict, config: EntraConfig, mapping: dict) -> dict:
+    issuer = f"https://login.microsoftonline.com/{config.tenant_id}/v2.0"
+    if claims.get("tid") != config.tenant_id or claims.get("iss") != issuer or claims.get("aud") != config.client_id:
+        raise ValueError("Incorrect tenant or audience.")
+    oid = str(UUID(str(claims.get("oid"))))
+    entry = mapping.get(oid)
+    if not entry or not effective(entry, datetime.now(timezone.utc).date()):
+        raise ValueError("Account is not enrolled in the pilot.")
+    roles = claims.get("roles")
+    if not isinstance(roles, list) or any(not isinstance(role, str) for role in roles):
+        raise ValueError("Invalid role claims.")
+    if set(roles).intersection(ROLE_CLAIMS.values()) != {ROLE_CLAIMS[entry["role"]]}:
+        raise ValueError("A single matching Feedback Loop application role is required.")
     return {"oid": oid, "user_id": entry["user_id"], "role": entry["role"]}
 
 
-def session_identity(request: Request, config: EntraConfig) -> dict | None:
-    """Recheck the approved mapping on every request.
+def approved_identity(claims: dict, config: EntraConfig) -> dict:
+    """Only use claims validated by the OIDC client."""
+    return _approve(claims, config, config.current_mapping())
 
-    Signed session cookies are not an authorization database: the server also
-    checks the current user and role against its own records.
-    """
+
+def session_identity(request: Request, config: EntraConfig) -> dict | None:
     session = request.session
-    oid = session.get("oid")
-    entry = config.allowlist.get(oid) if isinstance(oid, str) else None
-    if not entry or session.get("user_id") != entry["user_id"] or session.get("role") != entry["role"]:
+    expires, oid = session.get("expires"), session.get("oid")
+    if type(expires) is not int or expires <= time.time() or not isinstance(oid, str):
         return None
-    return entry
+    try:
+        mapping = config.current_mapping()
+        if session.get("revision") != config.revision(mapping):
+            return None
+    except (OSError, ValueError):
+        return None
+    entry = mapping.get(oid)
+    if not entry or not effective(entry, datetime.now(timezone.utc).date()):
+        return None
+    if session.get("user_id") != entry["user_id"] or session.get("role") != entry["role"]:
+        return None
+    return {**entry, "oid": oid, "tenant_id": config.tenant_id}
 
 
 def verify_csrf(request: Request) -> None:
     expected = request.session.get("csrf")
     supplied = request.headers.get("X-CSRF-Token", "")
-    if not isinstance(expected, str) or not secrets.compare_digest(expected, supplied):
+    if not isinstance(expected, str) or not expected or not supplied.isascii() or not secrets.compare_digest(expected, supplied):
         raise HTTPException(403, "Missing or invalid request token.")
 
 
@@ -124,7 +197,7 @@ def configure_entra_routes(app: FastAPI, config: EntraConfig) -> None:
     app.add_middleware(
         SessionMiddleware, secret_key=config.session_secret,
         session_cookie="feedback_loop_session",
-        same_site="lax", https_only=True, max_age=8 * 60 * 60,
+        same_site="lax", https_only=True, max_age=SESSION_LIMIT,
     )
 
     @app.get("/auth/login")
@@ -136,18 +209,21 @@ def configure_entra_routes(app: FastAPI, config: EntraConfig) -> None:
     async def callback(request: Request):
         try:
             token = await oauth.college.authorize_access_token(request)
-            # Authlib validates ID token (including issuer/nonce/signature/time)
-            # and exposes the verified claims as userinfo when openid is used.
             claims = token.get("userinfo")
             if claims is None:
                 raise ValueError("Verified OIDC identity token missing.")
-            identity = approved_identity(dict(claims), config)
+            snapshot = config.current_mapping()
+            identity = _approve(dict(claims), config, snapshot)
+            expiry = claims.get("exp")
+            now = int(time.time())
+            if type(expiry) is not int or expiry <= now:
+                raise ValueError("A current ID token is required.")
+            identity["expires"] = min(expiry, now + SESSION_LIMIT)
+            identity["revision"] = config.revision(snapshot)
         except Exception:
             request.session.clear()
             raise HTTPException(403, "Sign-in could not be approved.") from None
 
-        # Discard OAuth access and refresh tokens; this application currently
-        # does not call Graph. Retain only the minimum approved identity.
         request.session.clear()
         request.session.update(identity)
         request.session["csrf"] = secrets.token_urlsafe(32)

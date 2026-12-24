@@ -9,3 +9,5 @@
 **/*.docx
 deployment/*.env
 **/*.dump
+**/*.private.json
+**/*.private.secret

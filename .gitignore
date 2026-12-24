@@ -225,3 +225,6 @@ cypress/videos/
 feedback_loop_cypress.db
 feedback_loop_cypress.db-*
 *.dump
+*.private.json
+*.private.secret
+.env.*

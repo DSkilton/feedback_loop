@@ -5,7 +5,11 @@ services:
       POSTGRES_DB: feedback
       POSTGRES_USER: feedback
       POSTGRES_PASSWORD: ${FEEDBACK_LOOP_DB_PASSWORD:?set a unique staging secret}
+      FEEDBACK_LOOP_MIGRATION_PASSWORD: ${FEEDBACK_LOOP_MIGRATION_PASSWORD:?set a migration secret}
+      FEEDBACK_LOOP_RUNTIME_PASSWORD: ${FEEDBACK_LOOP_RUNTIME_PASSWORD:?set a runtime secret}
     volumes:
+      - ./deployment/roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - ./deployment/runtime.sql:/runtime.sql:ro
       - feedback-staging-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U feedback -d feedback"]
@@ -16,7 +20,7 @@ services:
     build: .
     profiles: ["migration"]
     environment:
-      FEEDBACK_LOOP_DB_URL: ${FEEDBACK_LOOP_DB_URL:?set a PostgreSQL staging URL}
+      FEEDBACK_LOOP_DB_URL: postgresql+psycopg://feedback_migrator:${FEEDBACK_LOOP_MIGRATION_PASSWORD:?set a separate password}@postgres:5432/${FEEDBACK_LOOP_DATABASE:-feedback}
     depends_on:
       postgres:
         condition: service_healthy
@@ -24,7 +28,7 @@ services:
   web:
     build: .
     environment:
-      FEEDBACK_LOOP_DB_URL: ${FEEDBACK_LOOP_DB_URL:?set a PostgreSQL staging URL}
+      FEEDBACK_LOOP_DB_URL: postgresql+psycopg://feedback_runtime:${FEEDBACK_LOOP_RUNTIME_PASSWORD:?set a separate password}@postgres:5432/${FEEDBACK_LOOP_DATABASE:-feedback}
       FEEDBACK_LOOP_DEPLOYMENT_MODE: staging
       FEEDBACK_LOOP_DEMO_MODE: "0"
       FEEDBACK_LOOP_AUTH_MODE: disabled

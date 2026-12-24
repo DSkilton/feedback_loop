@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
@@ -8,8 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 from authlib.integrations.starlette_client import StarletteOAuth2App
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
-from mvp.api import create_app
+from mvp.api import Base, create_app
 from mvp.entra import EntraConfig, approved_identity, read_mapping, session_identity
 from mvp.provision import main, run
 from mvp.tests.test_entra import CLIENT, OID, TENANT, claims
@@ -179,3 +182,63 @@ def test_cli_requires_explicit_database_and_preview(setup, monkeypatch, capsys):
         monkeypatch.setenv("FEEDBACK_LOOP_DEPLOYMENT_MODE", mode)
         with pytest.raises(SystemExit):
             main()
+
+
+@pytest.mark.parametrize("target", [
+    "postgresql+psycopg://feedback_runtime@localhost/feedback",
+    "postgresql+psycopg://feedback_provision@localhost/feedback?options=override",
+])
+def test_unapproved_connections_are_rejected_before_connecting(tmp_path, target):
+    with pytest.raises(ValueError, match="dedicated"):
+        run(target, tmp_path / "unused.json", TENANT, "admin-1")
+
+
+@pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true" or not os.getenv("FEEDBACK_LOOP_TEST_PORT"),
+                    reason="Requires the disposable PostgreSQL CI service")
+def test_staging_rejects_excessive_provisioning_grants(setup, monkeypatch):
+    path, _, _ = setup
+    monkeypatch.setenv("FEEDBACK_LOOP_DEPLOYMENT_MODE", "staging")
+    port = int(os.environ["FEEDBACK_LOOP_TEST_PORT"])
+    service = make_url(f"postgresql+psycopg://postgres:synthetic-ci-only@127.0.0.1:{port}/feedback_conflict_test")
+    database = service.set(database="feedback_provision_test")
+    login = database.set(username="feedback_provision", password="synthetic-ci-only")
+    admin = create_engine(service, isolation_level="AUTOCOMMIT")
+    owner = create_engine(database)
+    created_login = False
+    with admin.connect() as conn:
+        conn.execute(text("CREATE DATABASE feedback_provision_test"))
+    try:
+        Base.metadata.create_all(owner)
+        with owner.begin() as conn:
+            for statement in (
+                "CREATE ROLE feedback_provision LOGIN PASSWORD 'synthetic-ci-only'",
+                "REVOKE ALL ON DATABASE feedback_provision_test FROM PUBLIC",
+                "REVOKE ALL ON SCHEMA public FROM PUBLIC",
+                "GRANT CONNECT ON DATABASE feedback_provision_test TO feedback_provision",
+                "GRANT USAGE ON SCHEMA public TO feedback_provision",
+                "GRANT SELECT ON mvp_cohorts TO feedback_provision",
+                "GRANT SELECT, INSERT ON mvp_users, mvp_enrolments, mvp_organisation_changes TO feedback_provision",
+                "GRANT DELETE ON mvp_enrolments TO feedback_provision",
+                "GRANT USAGE ON SEQUENCE mvp_enrolments_id_seq, mvp_organisation_changes_id_seq TO feedback_provision",
+                "INSERT INTO mvp_users (id, name, role) VALUES ('admin-1', 'Synthetic operator', 'admin')",
+                "INSERT INTO mvp_courses (id, title) VALUES ('course', 'Synthetic')",
+                "INSERT INTO mvp_cohorts (id, course_id, name, academic_year) VALUES ('computing-26', 'course', 'Synthetic', '2026/27')",
+            ):
+                conn.execute(text(statement))
+        created_login = True
+        learner = profile(user_id="student-1", role="learner", name="Synthetic learner")
+        for enabled, expected in [(True, "memberships_added"), (False, "memberships_removed")]:
+            path.write_text(json.dumps({OID: {**learner, "enabled": enabled}}))
+            preview = run(login, path, TENANT, "admin-1")
+            assert run(login, path, TENANT, "admin-1", preview["preview"])[expected] == 1
+        with owner.begin() as conn:
+            conn.execute(text("GRANT UPDATE (role) ON mvp_users TO feedback_provision"))
+        with pytest.raises(ValueError, match="unexpected privileges"):
+            run(login, path, TENANT, "admin-1")
+    finally:
+        owner.dispose()
+        with admin.connect() as conn:
+            conn.execute(text("DROP DATABASE feedback_provision_test"))
+            if created_login:
+                conn.execute(text("DROP ROLE feedback_provision"))
+        admin.dispose()

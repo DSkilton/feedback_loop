@@ -55,7 +55,7 @@ Apply checks the plan again and commits once. If the file, database state or UTC
 
 ## Restrict database access
 
-SQLite is for local rehearsals only. For PostgreSQL staging use a separate, non-owner login `feedback_provision` and inject its `postgresql+psycopg` URL from a secret store into `FEEDBACK_LOOP_PROVISION_DB_URL`. The command never defaults to the web application URL. Have the database owner review and grant the following access on the isolated migrated database.
+SQLite is for local rehearsals only. For PostgreSQL staging use a separate, non-owner login `feedback_provision` and inject its `postgresql+psycopg` URL from a secret store into `FEEDBACK_LOOP_PROVISION_DB_URL`. The command never defaults to the web application URL. Apply the [staging runtime grants](../deployment/runtime.sql) first to restrict default public access. Have the owner grant only these permissions to a login with no role memberships, elevated attributes, database creation, temporary tables or schema creation access.
 
 ```sql
 GRANT CONNECT ON DATABASE feedback TO feedback_provision;

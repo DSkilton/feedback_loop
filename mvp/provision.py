@@ -104,6 +104,31 @@ def reconcile(db: Session, entries, tenant, operator, approval):
     return result
 
 
+def require_provision_role(db):
+    allowed = db.scalar(text("""
+        SELECT current_user = 'feedback_provision' AND session_user = current_user
+          AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+          AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)
+          AND NOT has_database_privilege(current_database(), 'CREATE, TEMPORARY')
+          AND NOT has_schema_privilege('public', 'CREATE')
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(c.oid, 'TRUNCATE, TRIGGER')
+              OR has_any_column_privilege(c.oid, 'UPDATE, REFERENCES')
+              OR (c.relname <> 'mvp_enrolments' AND has_table_privilege(c.oid, 'DELETE'))
+              OR (c.relname NOT IN ('mvp_users', 'mvp_enrolments', 'mvp_organisation_changes')
+                  AND has_any_column_privilege(c.oid, 'INSERT'))
+              OR (c.relname NOT IN ('mvp_users', 'mvp_enrolments', 'mvp_organisation_changes', 'mvp_cohorts')
+                  AND has_any_column_privilege(c.oid, 'SELECT'))
+            )
+          )
+        FROM pg_roles AS r WHERE rolname = current_user
+    """))
+    if not allowed:
+        raise ValueError("The provisioning login has unexpected privileges.")
+
+
 def run(url: str, path: Path, tenant: str, operator: str, approval=None):
     mode = os.getenv("FEEDBACK_LOOP_DEPLOYMENT_MODE", "local")
     if mode not in ("local", "staging"):
@@ -122,8 +147,8 @@ def run(url: str, path: Path, tenant: str, operator: str, approval=None):
                 db.execute(text("BEGIN IMMEDIATE"))
             if target.drivername == "postgresql+psycopg":
                 db.execute(text("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"))
-                if db.scalar(text("SELECT current_user")) != "feedback_provision":
-                    raise ValueError("Unexpected PostgreSQL provisioning login.")
+                db.execute(text("SET LOCAL search_path TO public"))
+                require_provision_role(db)
                 if approval is not None:
                     db.execute(text("SELECT pg_advisory_xact_lock(170024)"))
             entries = read_mapping(path)

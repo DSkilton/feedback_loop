@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, select, update, text
 from sqlalchemy.exc import IntegrityError
+from .provision import approved_profile
 from .entra import EntraConfig, configure_entra_routes, session_identity, verify_csrf
 from sqlalchemy.orm import Mapped, Session, defer, mapped_column, sessionmaker
 from .base import Base
@@ -500,7 +501,7 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
     mode = "demo" if is_demo else (auth_mode or os.getenv("FEEDBACK_LOOP_AUTH_MODE", "disabled"))
     if mode not in ("demo", "entra", "disabled"):
         raise ValueError("Unrecognised authentication mode")
-    if is_demo and auth_mode == "entra":
+    if is_demo and (auth_mode == "entra" or os.getenv("FEEDBACK_LOOP_AUTH_MODE") == "entra"):
         raise ValueError("Demo identity switching and Microsoft authentication cannot be combined.")
     entra_config = EntraConfig.from_env() if mode == "entra" else None
     url = db_url or os.getenv("FEEDBACK_LOOP_DB_URL", "sqlite:///./feedback_loop_mvp.db")
@@ -564,6 +565,8 @@ def create_app(db_url: str | None = None, demo_mode: bool | None = None, seed: b
             person = db.get(User, identity["user_id"])
             if person is None or person.role != identity["role"]:
                 raise HTTPException(403, "Account has no verified College pilot enrolment.")
+            if not approved_profile(db, person, identity, cohort_ids(db, person)):
+                raise HTTPException(403, "Approved account or class access requires reconciliation.")
             if request.method not in ("GET", "HEAD", "OPTIONS"):
                 verify_csrf(request)
             return person

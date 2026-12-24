@@ -19,15 +19,17 @@ def test_compose_ignores_existing_staging_and_redacts_credentials(monkeypatch):
         assert "COMPOSE_PROJECT_NAME" not in env and "COMPOSE_ENV_FILES" not in env
         assert env["COMPOSE_DISABLE_ENV_FILE"] == "1"
         assert env["FEEDBACK_LOOP_STAGING_PORT"] == "0"
-        assert env["FEEDBACK_LOOP_DB_URL"].endswith("@postgres:5432/feedback")
-        assert env["FEEDBACK_LOOP_DB_PASSWORD"] == stack.password != "existing-password"
-        assert stack.password not in " ".join(command)
-        return CompletedProcess(command, 1, stderr=env["FEEDBACK_LOOP_DB_URL"].encode())
+        assert "FEEDBACK_LOOP_DB_URL" not in env
+        assert env["FEEDBACK_LOOP_DATABASE"] == "feedback"
+        passwords = {env[f"FEEDBACK_LOOP_{role}_PASSWORD"] for role in ("DB", "MIGRATION", "RUNTIME")}
+        assert len(passwords) == 3 and "existing-password" not in passwords
+        assert not any(password in " ".join(command) for password in passwords)
+        return CompletedProcess(command, 1, stderr=" ".join(passwords).encode())
 
     monkeypatch.setattr(rehearse.subprocess, "run", fail)
     with pytest.raises(RuntimeError, match="redacted") as error:
         stack.compose("up")
-    assert stack.password not in str(error.value)
+    assert str(error.value).count("[redacted]") == 3
 
 
 def test_wrong_database_or_same_counts_with_changed_data_fail(monkeypatch):
@@ -51,10 +53,12 @@ def test_failed_restore_cleans_up_both_projects_without_starting_target(monkeypa
             assert "--volumes" in args
             cleaned.append(stack.project)
         if "pg_dump" in args:
+            assert args[args.index("-U") + 1] == "feedback_migrator"
             return archive
         if "pg_restore" in args:
             assert stack.database == "feedback_restored" and data == archive
             assert "--single-transaction" in args and "--exit-on-error" in args
+            assert args[args.index("-U") + 1] == "feedback_migrator"
             raise RuntimeError("Invalid archive")
 
     monkeypatch.setattr(rehearse.Staging, "compose", compose)

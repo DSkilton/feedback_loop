@@ -8,7 +8,7 @@ services:
     volumes:
       - feedback-staging-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U feedback -d feedback"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U feedback -d feedback"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -32,7 +32,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${FEEDBACK_LOOP_STAGING_PORT:-8000}:8000"
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: ["ALL"]

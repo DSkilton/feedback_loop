@@ -7,6 +7,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      concurrency-db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: feedback_conflict_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -23,6 +36,8 @@ jobs:
           python -m pip install -r mvp/requirements.txt
           python -m pip check
       - name: Run regression tests
+        env:
+          FEEDBACK_LOOP_TEST_PORT: ${{ job.services['concurrency-db'].ports['5432'] }}
         run: python -m pytest -q --cov=mvp --cov-report=term-missing
       - name: Check front-end JavaScript syntax
         run: |

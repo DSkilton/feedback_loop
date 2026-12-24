@@ -59,17 +59,17 @@ class BulkFeedbackView {
 
   async discardDrafts() {
     const form = $("bulkForm"), prefix = this.prefix(), tutor = state.bootstrap?.user;
-    const active = () => state.mode === "demo" && state.page === "bulk" && tutor?.role === "tutor" &&
+    const active = (saved = true) => state.mode === "demo" && state.page === "bulk" && tutor?.role === "tutor" &&
       state.bootstrap?.user === tutor && state.identity === tutor.id && !$("identitySelect").disabled && $("identitySelect").value === tutor.id &&
       $("bulkForm") === form && this.prefix() === prefix && $("bulkCohort").value === this.cohortId &&
-      $("bulkAssignment").value === this.assignmentId && !this.submitting && !this.dirty.size;
+      $("bulkAssignment").value === this.assignmentId && !this.submitting && (!saved || !this.dirty.size);
     if (this.discarding || this.submitting || !form) return;
-    if (this.dirty.size || this.storageError) return this.setStatus("Wait for a successful local save before discarding drafts.");
-    if (!active() || [tutor.id, this.cohortId, this.assignmentId].some(id => !id || id.includes("|"))) return;
+    if (this.storageError) return this.setStatus("Resolve the local storage error before discarding drafts.");
+    if (!active(false) || [tutor.id, this.cohortId, this.assignmentId].some(id => !id || id.includes("|"))) return;
     this.discarding = true;
     form.inert = true;
     try {
-      await this.writeQueue;
+      await this.flush();
       if (!active()) return;
       const expected = new Map();
       for (const learner of this.learners()) {
@@ -269,15 +269,18 @@ class BulkFeedbackView {
     const input = event.target;
     if (input.id === "bulkCohort" || input.id === "bulkAssignment") return;
     if (input.dataset.global) {
-      this.global[input.dataset.global] = input.type === "checkbox" ? input.checked : input.value;
-      this.scheduleSave(this.prefix() + "__meta__");
+      const value = input.type === "checkbox" ? input.checked : input.value;
+      if (this.global[input.dataset.global] !== value) {
+        this.global[input.dataset.global] = value;
+        this.scheduleSave(this.prefix() + "__meta__");
+      }
       if (input.dataset.global === "feedback_required" && event.type === "change") this.paint();
       return;
     }
     const learnerId = input.closest("[data-learner]")?.dataset.learner;
     if (!learnerId || !input.dataset.field) return;
     const row = this.getRow(learnerId);
-    if (row.uncertain || this.submitting) return;
+    if (row.uncertain || this.submitting || row[input.dataset.field] === input.value) return;
     row[input.dataset.field] = input.value;
     row.client_key = row.error ? crypto.randomUUID() : row.client_key;
     row.error = "";

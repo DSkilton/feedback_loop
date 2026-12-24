@@ -33,12 +33,14 @@ PowerShell and full developer instructions are in [mvp/README.md](mvp/README.md)
 
 ### Repository branches
 
-- `master` — integrated web MVP; all ten feature PRs through #30 merged.
+- `master` — integrated web MVP.
 - `archive/teaching-prototype-2025` — preserved original teaching prototype.
 - Feature branches correspond to individual GitHub tickets and are merged after passing CI.
 
 ### Development roadmap
 
-Next: independent pre-release assignment verification (#31), approved document templates (#32), Teams assignments and activity delivery (#26, #27, #33). No live Teams sync or approved production deployment yet.
+The MVP includes independent assignment verification, moderation and document generation. Teams integration is tested with simulated services. Live College sign-in and production deployment remain disabled.
+
+For [PostgreSQL staging and recovery](docs/deployment.md), run `python deployment/rehearse.py` with Docker Compose v2. The drill creates and removes two isolated environments using synthetic data.
 
 Follow the [issues](https://github.com/DSkilton/feedback_loop/issues) for Microsoft integration, learner and tutor co-design, accessible UI improvements, reporting and deployment work.

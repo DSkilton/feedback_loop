@@ -12,6 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "deployment" / "fixture.py"
 
 
+def require_local_docker():
+    endpoint = os.getenv("DOCKER_HOST")
+    if not endpoint or os.getenv("DOCKER_CONTEXT"):
+        command = ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]
+        try:
+            endpoint = subprocess.check_output(command, text=True, timeout=15).strip()
+        except FileNotFoundError:
+            raise SystemExit("Docker with Compose v2 is required to run this rehearsal.") from None
+    if not endpoint.startswith(("unix:///", "npipe:////./pipe/")):
+        raise SystemExit("The rehearsal requires a local Docker socket or Windows named pipe for its loopback checks.")
+
+
 class Staging:
     def __init__(self, database):
         self.database = database
@@ -44,6 +56,9 @@ class Staging:
             raise RuntimeError("Snapshot connected to the wrong database.")
         return report
 
+    def start_postgres(self):
+        self.compose("up", "-d", "--wait", "--wait-timeout", "120", "postgres")
+
     def check_web(self):
         self.compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", "web")
         address = self.compose("port", "web", "8000").decode().strip()
@@ -51,6 +66,7 @@ class Staging:
         if host != "127.0.0.1":
             raise RuntimeError("Staging web port must be bound to IPv4 loopback.")
         check_http(int(port))
+        return int(port)
 
 
 @contextmanager
@@ -58,29 +74,30 @@ def cluster(database):
     stack = Staging(database)
     print(f"Preparing {stack.project} for {database}", flush=True)
     try:
-        stack.compose("up", "-d", "--wait", "--wait-timeout", "120", "postgres")
-        stack.compose("build", "web", *(["migrate"] if database == "feedback" else []))
+        stack.start_postgres()
+        services = ["web", "migrate"] if database == "feedback" else ["web"]
+        stack.compose("build", *services)
         yield stack
     finally:
         stack.compose("down", "--volumes", "--rmi", "local", "--timeout", "5")
 
 
+def expect_http(port, path, status, expected=None, user=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", path, headers={"X-Demo-User": user} if user else {})
+        response = connection.getresponse()
+        if response.status != status or (expected is not None and json.load(response) != expected):
+            raise RuntimeError(f"Unexpected response for {path} (HTTP {response.status}).")
+    finally:
+        connection.close()
+
+
 def check_http(port):
-    checks = [
-        ("/healthz", {}, 200, {"status": "ok"}),
-        ("/api/auth-mode", {}, 200, {"mode": "disabled"}),
-        ("/api/bootstrap", {"X-Demo-User": "tutor-1"}, 403, None),
-        ("/api/threads/1/evidence/1", {"X-Demo-User": "learner-1"}, 403, None),
-    ]
-    for path, headers, status, expected in checks:
-        connection = HTTPConnection("127.0.0.1", port, timeout=5)
-        try:
-            connection.request("GET", path, headers=headers)
-            response = connection.getresponse()
-            if response.status != status or (expected is not None and json.load(response) != expected):
-                raise RuntimeError(f"Unexpected response for {path} (HTTP {response.status}).")
-        finally:
-            connection.close()
+    expect_http(port, "/healthz", 200, {"status": "ok"})
+    expect_http(port, "/api/auth-mode", 200, {"mode": "disabled"})
+    expect_http(port, "/api/bootstrap", 403, user="tutor-1")
+    expect_http(port, "/api/threads/1/evidence/1", 403, user="learner-1")
 
 
 def compare(stack, expected):
@@ -112,16 +129,24 @@ def rehearse():
             restore_seconds = monotonic() - start
             target.compose("run", "--rm", "--no-deps", "-T", "web", "alembic", "check")
             compare(target, expected)
-            target.check_web()
+            port = target.check_web()
             compare(target, expected)
             verified_seconds = monotonic() - start
+
+            target.compose("stop", "postgres")
+            expect_http(port, "/healthz", 503, {"detail": "Database unavailable."})
+            target.start_postgres()
+            check_http(port)
+            compare(target, expected)
 
     counts = expected["counts"]
     print(f"PASS. Revision {expected['version']}, {len(counts)} populated tables, {sum(counts.values())} rows, "
           f"{expected['sequences']} sequences. Health OK and authentication disabled on both instances.")
-    print(f"Restore {restore_seconds:.2f} s. Restore through final verification {verified_seconds:.2f} s.")
+    print(f"Restore {restore_seconds:.2f} s. Restore through app and data verification {verified_seconds:.2f} s.")
+    print("Restored database restart verified. Health changed from 200 to 503 and back to 200. Data unchanged.")
     print(json.dumps(counts, sort_keys=True))
 
 
 if __name__ == "__main__":
+    require_local_docker()
     rehearse()

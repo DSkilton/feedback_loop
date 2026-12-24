@@ -47,10 +47,10 @@ describe("Tutor Teams lookup with synthetic responses", () => {
     openLookup();
     cy.intercept("POST", "/api/teams/submissions?*", {delay: 700, body: {rows: [
       {learner_id: "learner-1", status: "submitted", links: ["https://school.sharepoint.com/old"]},
-    ]}}).as("slow");
+    ]}}).as("delayedLookup");
     cy.get("#checkSubmission").click();
     cy.get("#learnerSelect").select("learner-2");
-    cy.wait("@slow");
+    cy.wait("@delayedLookup");
     cy.get("#submissionLinks").should("be.empty");
     cy.get("#submissionStatus").should("be.empty");
     cy.intercept("POST", "/api/teams/submissions?*", {statusCode: 503, body: {detail: "Test outage"}});
